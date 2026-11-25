@@ -87,6 +87,8 @@ const audio = $("audio");
 const wave = $("wave");
 let offset = 0;
 let total = 0;
+let catalogTotal = 0;
+let matchTotal = null;
 let pageItems = [];
 let scanning = false;
 let current = null;
@@ -860,8 +862,8 @@ async function refreshStatus() {
   if (!response.ok) return;
   const body = await response.json();
   scanning = Boolean(body.scanning);
-  const total = ($("hide-dupes").checked ? body.active : body.samples) || 0;
-  $("counts").textContent = `${total.toLocaleString()} ${total === 1 ? "sample" : "samples"}`;
+  catalogTotal = ($("hide-dupes").checked ? body.active : body.samples) || 0;
+  paintCounts();
   const offline = (body.roots || []).filter((root) => !root.online).map((root) => root.label);
   $("scan-note").textContent = scanning
     ? `Scanning… ${body.seen.toLocaleString()} files`
@@ -928,21 +930,20 @@ function drawList(body) {
   hits.scrollTop = 0;
   const pages = Math.max(1, Math.ceil(body.total / PAGE));
   const onePage = pages <= 1;
-  const from = body.total ? body.offset + 1 : 0;
-  const to = body.offset + body.items.length;
-  $("result-count").textContent = !body.total
-    ? scanning
-      ? "Scanning…"
-      : "No samples match"
-    : onePage
-      ? ""
-      : `${from.toLocaleString()}–${to.toLocaleString()} of ${body.total.toLocaleString()}`;
+  matchTotal = body.total;
+  paintCounts();
+  $("result-count").textContent = "";
   const page = Math.floor(body.offset / PAGE) + 1;
   $("page").textContent = body.total && !onePage ? `Page ${page} of ${pages}` : "";
   $("pager").hidden = onePage;
   $("prev").disabled = body.offset <= 0;
   $("next").disabled = body.offset + PAGE >= body.total;
   syncResultsBar();
+}
+
+function paintCounts() {
+  const catalog = catalogTotal.toLocaleString();
+  $("counts").textContent = matchTotal == null ? catalog : `${matchTotal.toLocaleString()}/${catalog}`;
 }
 
 function syncResultsBar() {
@@ -1112,7 +1113,7 @@ function bindDrag(el, getSample) {
     if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
     const sample = getSample();
     if (!sample) return;
-    $("now-path").textContent = "Dragging the sample…";
+    $("now-path").textContent = "Hold the drag until the sample is ready…";
     fetch(`/api/samples/${sample.id}/drag`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1708,6 +1709,14 @@ function bind() {
   });
   helpBtn.addEventListener("click", (event) => {
     event.stopPropagation();
+    if (event.shiftKey) {
+      closePicks();
+      setMenu(settings, menu, false);
+      setMenu(genreBtn, genrePanel, false);
+      setMenu(helpBtn, helpMenu, false);
+      $("support").hidden = false;
+      return;
+    }
     closePicks();
     const open = helpMenu.hidden;
     setMenu(settings, menu, false);
@@ -1802,6 +1811,13 @@ function bind() {
   }
 
   document.addEventListener("keydown", (event) => {
+    if (!$("support").hidden) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSupport();
+      }
+      return;
+    }
     const tag = event.target && event.target.tagName;
     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     if (!typing && event.key === "/") {
@@ -1827,7 +1843,15 @@ function bind() {
   });
 }
 
+const USE_KEY = "hoarder-use-ms";
+const SUPPORT_SHOWN_KEY = "hoarder-support-shown";
+const SUPPORT_MARKS = [15, 30, 60];
+let useMs = 0;
+let useMark = performance.now();
+let supportShown = new Set();
+
 bind();
+watchUse();
 refreshProject();
 setInterval(refreshProject, 2000);
 refreshStatus()
@@ -1836,3 +1860,72 @@ refreshStatus()
     if (scanning) poll();
   });
 drawWave();
+
+function watchUse() {
+  try {
+    const saved = Number(localStorage.getItem(USE_KEY));
+    if (Number.isFinite(saved) && saved > 0) useMs = saved;
+    supportShown = new Set(
+      String(localStorage.getItem(SUPPORT_SHOWN_KEY) || "")
+        .split(",")
+        .map((part) => Number(part))
+        .filter((mark) => SUPPORT_MARKS.includes(mark))
+    );
+  } catch (_) {}
+  $("support-close").addEventListener("click", closeSupport);
+  $("support").addEventListener("click", (event) => {
+    if (event.target === $("support")) closeSupport();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushUse();
+    else useMark = performance.now();
+  });
+  window.addEventListener("pagehide", flushUse);
+  setInterval(flushUse, 1000);
+}
+
+function accrueUse() {
+  const now = performance.now();
+  const delta = now - useMark;
+  useMark = now;
+  if (document.hidden || delta <= 0 || delta >= 60000) return;
+  useMs += delta;
+}
+
+function rememberUse() {
+  try {
+    localStorage.setItem(USE_KEY, String(Math.round(useMs)));
+    localStorage.setItem(SUPPORT_SHOWN_KEY, [...supportShown].join(","));
+  } catch (_) {}
+}
+
+function maybeSupport() {
+  if (!$("support").hidden) return;
+  const minutes = useMs / 60000;
+  for (const mark of SUPPORT_MARKS) {
+    if (minutes < mark || supportShown.has(mark)) continue;
+    supportShown.add(mark);
+    rememberUse();
+    $("support").hidden = false;
+    return;
+  }
+}
+
+function flushUse() {
+  accrueUse();
+  rememberUse();
+  maybeSupport();
+}
+
+function closeSupport() {
+  $("support").hidden = true;
+  maybeSupport();
+}
+
+function noteUse(ms, shown) {
+  useMs = ms;
+  useMark = performance.now();
+  supportShown = new Set(shown || []);
+  rememberUse();
+  maybeSupport();
+}

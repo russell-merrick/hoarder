@@ -301,29 +301,40 @@ html[data-theme="rainbow"] body {
 
 .menu-panel[hidden] { display: none; }
 
-.help-panel { width: 300px; }
-
-.help-list {
-  margin: 0;
-  padding-left: 1.1em;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: var(--text-dim);
-  font-size: calc(12px * var(--font-scale));
-  line-height: 1.45;
+.help-panel {
+  width: min(680px, calc(100vw - 24px));
+  overflow: visible;
+  gap: 16px;
 }
 
-.help-lead {
+.help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 22px;
+}
+
+.help-block h2 {
+  margin: 0 0 4px;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.help-block p {
   margin: 0;
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
-.help-lead + .help-lead { margin-top: 6px; }
+.help-sign {
+  margin-top: 8px;
+  text-align: right;
+  color: var(--text);
+}
 
-.help-lead + .help-list { margin-top: 10px; }
+.help-note { margin-top: 8px; }
 
 .help-panel a {
   color: var(--accent);
@@ -1134,5 +1145,64 @@ html[data-theme="rainbow"] body {
 }
 
 .pager[hidden] { display: none; }
+
+.support {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.support[hidden] { display: none; }
+
+.support-card {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 36px 40px 32px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.support-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(20px * var(--font-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.support-x:hover { color: var(--text); background: var(--bg-slot-hover); }
+
+.support-card p {
+  margin: 0;
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1.5;
+}
+
+.support-sign {
+  margin-top: 16px;
+  text-align: right;
+  color: var(--text-dim);
+}
+
+.support-card a { color: var(--accent); }
+
+.support-card a:hover { text-decoration: underline; }
 
 .warn { color: var(--warn); }

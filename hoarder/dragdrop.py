@@ -4,11 +4,17 @@ A browser drag cannot carry a real file path. Ableton rejects that drop.
 DoDragDrop from this process is the same file drop Explorer uses, which
 Ableton accepts. If the mouse button is already up when the call starts,
 the drag is cancelled so the file is not dropped on whatever is underneath.
+
+The drag runs on its own thread. That thread never saw the click, so the
+button state OLE passes in is empty. The physical button is checked instead,
+and a timer keeps the drag following the cursor while Edge still owns the click.
 """
 
 from __future__ import annotations
 
+import queue
 import sys
+import threading
 from ctypes import wintypes
 from pathlib import Path
 
@@ -334,13 +340,25 @@ def _make_enum():
     return _EnumObject(ctypes.pointer(vtbl)), vtbl
 
 
+def _button_down() -> bool:
+    if sys.platform != "win32":
+        return False
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    return bool(user32.GetAsyncKeyState(0x01) & 0x8000)
+
+
 def make_drop_source():
     state = {"down": False}
 
     def query_continue(_this, escape, keys):
         if escape:
             return DRAGDROP_S_CANCEL
-        if keys & MK_LBUTTON:
+        # keys comes from this thread's keyboard state. A drag started for the
+        # browser never receives the click, so the left button is missing there
+        # even while the user is still holding it.
+        if (keys & MK_LBUTTON) or _button_down():
             state["down"] = True
             return S_OK
         if not state["down"]:
@@ -362,18 +380,70 @@ def make_drop_source():
     return obj, vtbl
 
 
-def drag_file(path: Path) -> int:
-    """Run a copy drag of this file. Returns the drop effect, or 0 when cancelled."""
-    if sys.platform != "win32":
-        raise OSError("file drag is only available on Windows")
+class _MSG(ctypes.Structure):
+    _fields_ = [
+        ("hwnd", wintypes.HWND),
+        ("message", wintypes.UINT),
+        ("wParam", wintypes.WPARAM),
+        ("lParam", wintypes.LPARAM),
+        ("time", wintypes.DWORD),
+        ("pt", wintypes.POINT),
+    ]
+
+
+def _user32():
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+    user32.GetCursorPos.restype = wintypes.BOOL
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.AttachThreadInput.restype = wintypes.BOOL
+    user32.PeekMessageW.argtypes = [ctypes.POINTER(_MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+    user32.PeekMessageW.restype = wintypes.BOOL
+    user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.UINT, ctypes.c_void_p]
+    user32.SetTimer.restype = ctypes.c_uint
+    user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_uint]
+    user32.KillTimer.restype = wintypes.BOOL
+    return user32
+
+
+def _thread_id() -> int:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+    return int(kernel32.GetCurrentThreadId())
+
+
+def _attach_cursor_thread(user32) -> int:
+    """Share input with the window under the cursor so this thread can take the drag."""
+    point = wintypes.POINT()
+    if not user32.GetCursorPos(ctypes.byref(point)):
+        return 0
+    hwnd = user32.WindowFromPoint(point)
+    if not hwnd:
+        return 0
+    other = user32.GetWindowThreadProcessId(hwnd, None)
+    mine = _thread_id()
+    if not other or other == mine:
+        return 0
+    if not user32.AttachThreadInput(mine, other, True):
+        return 0
+    return other
+
+
+def _drag_now(path: Path) -> int:
+    user32 = _user32()
+    # A message queue has to exist before the timer or the drag loop can wait on it.
+    user32.PeekMessageW(ctypes.byref(_MSG()), None, 0, 0, 0)
+    if not _button_down():
+        return 0
     ole32 = ctypes.WinDLL("ole32", use_last_error=True)
-    ole32.OleInitialize.argtypes = [ctypes.c_void_p]
-    ole32.OleInitialize.restype = ctypes.HRESULT
-    ole32.OleUninitialize.argtypes = []
-    ole32.OleUninitialize.restype = None
     ole32.DoDragDrop.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
     ole32.DoDragDrop.restype = ctypes.HRESULT
-    started = ole32.OleInitialize(None) == S_OK
+    attached = _attach_cursor_thread(user32)
+    timer = user32.SetTimer(None, 0, 30, None)
     try:
         data, _data_vtbl = make_data_object(path)
         source, _source_vtbl = make_drop_source()
@@ -386,5 +456,51 @@ def drag_file(path: Path) -> int:
         )
         return int(effect.value)
     finally:
-        if started:
-            ole32.OleUninitialize()
+        if timer:
+            user32.KillTimer(None, timer)
+        if attached:
+            user32.AttachThreadInput(_thread_id(), attached, False)
+
+
+class _DragThread:
+    """One apartment thread for every drag. DoDragDrop has to pump messages there."""
+
+    def __init__(self) -> None:
+        self._queue: queue.Queue = queue.Queue()
+        self._thread = threading.Thread(target=self._run, name="hoarder-drag", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+        ole32.OleInitialize.argtypes = [ctypes.c_void_p]
+        ole32.OleInitialize.restype = ctypes.HRESULT
+        ole32.OleInitialize(None)
+        while True:
+            path, slot = self._queue.get()
+            try:
+                slot.put(_drag_now(path))
+            except BaseException as exc:
+                slot.put(exc)
+
+    def drag(self, path: Path) -> int:
+        slot: queue.Queue = queue.Queue(1)
+        self._queue.put((path, slot))
+        result = slot.get()
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+
+_drag_thread: _DragThread | None = None
+_drag_lock = threading.Lock()
+
+
+def drag_file(path: Path) -> int:
+    """Run a copy drag of this file. Returns the drop effect, or 0 when cancelled."""
+    if sys.platform != "win32":
+        raise OSError("file drag is only available on Windows")
+    global _drag_thread
+    with _drag_lock:
+        if _drag_thread is None:
+            _drag_thread = _DragThread()
+    return _drag_thread.drag(path)

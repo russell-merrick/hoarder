@@ -109,6 +109,25 @@ def test_page_follows_the_stand_in_then_the_browser(tmp_path: Path) -> None:
             " return b && b.disabled && !b.classList.contains('on'); })()"
         )
         assert before is True
+        shown = page.wait(
+            "(() => document.querySelector('#counts').textContent === '1/1'"
+            " && document.querySelector('#result-count').textContent === '')()"
+        )
+        assert shown is True
+        page.eval("document.querySelector('#help').click()")
+        help_text = page.wait(
+            "(() => { const menu = document.querySelector('#help-menu');"
+            " if (!menu || menu.hidden) return false;"
+            " const title = menu.querySelector('h2');"
+            " return title && title.textContent === 'Support me \\u2764\\uFE0F'"
+            " && menu.innerText.includes('Please support me building music tools')"
+            " && menu.innerText.includes('-Russell')"
+            " && menu.innerText.includes('Hoarder Link.vst3')"
+            " && menu.innerText.includes('VST3 custom folder')"
+            " && menu.scrollHeight <= menu.clientHeight + 1; })()"
+        )
+        assert help_text is True
+        page.eval("document.querySelector('#help').click()")
         layout = page.eval(
             "(() => { const player = document.querySelector('.player');"
             " const results = document.querySelector('.results');"
@@ -294,6 +313,53 @@ def test_page_follows_the_stand_in_then_the_browser(tmp_path: Path) -> None:
             time.sleep(0.05)
         assert counts["link"] >= 2
         assert counts["browser"] == counts["link"]
+        page.eval(
+            "document.querySelector('#help').dispatchEvent("
+            "new MouseEvent('click', { bubbles: true, shiftKey: true }))"
+        )
+        preview = page.wait(
+            "(() => { const box = document.querySelector('#support');"
+            " const card = document.querySelector('.support-card');"
+            " if (!box || box.hidden || !card) return false;"
+            " const rect = card.getBoundingClientRect();"
+            " const dx = Math.abs((rect.left + rect.right) / 2 - window.innerWidth / 2);"
+            " const dy = Math.abs((rect.top + rect.bottom) / 2 - window.innerHeight / 2);"
+            " return dx < 24 && dy < 24"
+            " && box.innerText.includes('Please support me building music tools')"
+            " && box.innerText.includes('\\u2764')"
+            " && document.querySelector('.support-sign').textContent === '-Russell'"
+            " && document.querySelector('.support-sign').offsetTop > document.querySelector('#support-title').offsetTop; })()"
+        )
+        assert preview is True
+        assert page.eval("document.querySelector('#help-menu').hidden") is True
+        page.eval("document.querySelector('#support-close').click()")
+        page.wait("document.querySelector('#support').hidden")
+        page.eval("noteUse(15 * 60 * 1000 - 500, [])")
+        page.open(f"http://127.0.0.1:{http_port}/")
+        popup = page.wait(
+            "(() => { const box = document.querySelector('#support');"
+            " const link = box && box.querySelector('a');"
+            " return Boolean(box && !box.hidden && link"
+            " && link.href === 'https://open.spotify.com/artist/4AdPUZ8ebuKxvWg0TxDALA'"
+            " && box.innerText.includes('Please support me building music tools')); })()",
+            seconds=8,
+        )
+        assert popup is True
+        assert page.eval("localStorage.getItem('hoarder-support-shown')") == "15"
+        page.eval("document.querySelector('#support-close').click()")
+        page.wait("document.querySelector('#support').hidden")
+        page.eval("noteUse(20 * 60 * 1000, [15])")
+        page.open(f"http://127.0.0.1:{http_port}/")
+        time.sleep(2.5)
+        assert page.eval("document.querySelector('#support').hidden") is True
+        page.eval("noteUse(30 * 60 * 1000 - 500, [15])")
+        page.open(f"http://127.0.0.1:{http_port}/")
+        again = page.wait(
+            "(() => !document.querySelector('#support').hidden)()",
+            seconds=8,
+        )
+        assert again is True
+        assert page.eval("localStorage.getItem('hoarder-support-shown')") == "15,30"
     finally:
         if standin is not None and standin.poll() is None:
             standin.kill()
@@ -328,6 +394,10 @@ class _Attached:
 
     def open(self, url: str) -> None:
         import urllib.request
+
+        if self.sock is not None:
+            self.sock.close()
+            self.sock = None
 
         deadline = time.time() + 10
         page = None
