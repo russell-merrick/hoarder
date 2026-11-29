@@ -82,6 +82,9 @@ const GENRE_GROUPS = [
 
 const GENRE_LABEL = Object.fromEntries(GENRE_GROUPS.flat());
 const selectedGenres = new Set();
+let favoritesOnly = false;
+let currentStretch = 1;
+let decodeCtx = null;
 
 const audio = $("audio");
 const wave = $("wave");
@@ -179,7 +182,7 @@ function renderBody(sample) {
   return {
     semitones: shiftOf(sample) || 0,
     bpm: project.bpm,
-    stretch: 1,
+    stretch: currentStretch,
     repeat: $("repeat").value || null,
     meter: meterNum(),
   };
@@ -198,6 +201,7 @@ function matchQuery(sample) {
   const shift = shiftOf(sample);
   if (shift) params.set("semitones", String(shift));
   if (project.bpm && sample.bpm) params.set("bpm", String(project.bpm));
+  if (currentStretch !== 1) params.set("stretch", String(currentStretch));
   const text = params.toString();
   return text ? `?${text}` : "";
 }
@@ -215,6 +219,8 @@ function pitchedLabel(sample) {
     }
   }
   if (project.bpm && sample.bpm) label = `${label} · ${Math.round(project.bpm)} BPM`;
+  if (currentStretch === 0.5) label = `${label} · ½×`;
+  else if (currentStretch === 2) label = `${label} · 2×`;
   return label;
 }
 
@@ -546,7 +552,7 @@ function fillTagEditor() {
   for (const [id, label] of GENRE_GROUPS.flat()) genres.append(tagCheck(id, label, "genre"));
 }
 
-function params() {
+function filterParams() {
   const query = new URLSearchParams();
   const q = $("q").value.trim();
   if (q) query.set("q", q);
@@ -565,9 +571,15 @@ function params() {
   if (tempo.min != null) query.set("min_bpm", String(tempo.min));
   if (tempo.max != null) query.set("max_bpm", String(tempo.max));
   if ($("key-filter").value) query.set("key", $("key-filter").value);
+  if ($("hide-dupes").checked) query.set("unique", "1");
+  if (favoritesOnly) query.set("favorite", "1");
+  return query;
+}
+
+function params() {
+  const query = filterParams();
   query.set("sort", sortBy);
   query.set("direction", sortDir);
-  if ($("hide-dupes").checked) query.set("unique", "1");
   query.set("limit", String(PAGE));
   query.set("offset", String(offset));
   return query;
@@ -952,6 +964,50 @@ function syncResultsBar() {
   $("results-bar").hidden = !hasCount && !hasNote;
 }
 
+function paintRowFavorite(id, on) {
+  const li = document.querySelector(`.hit[data-id="${CSS.escape(String(id))}"]`);
+  const btn = li && li.querySelector(".hit-fav");
+  if (!btn) return;
+  btn.classList.toggle("on", Boolean(on));
+  btn.textContent = on ? "★" : "☆";
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  btn.title = on ? "Remove favorite (F)" : "Favorite (F)";
+}
+
+async function toggleFavorite(sample) {
+  if (!sample) return;
+  const prev = Boolean(sample.favorite);
+  const next = !prev;
+  sample.favorite = next;
+  if (current && current.id === sample.id) current.favorite = next;
+  const listed = pageItems.find((item) => item.id === sample.id);
+  if (listed) listed.favorite = next;
+  paintRowFavorite(sample.id, next);
+  try {
+    const response = await fetch(`/api/samples/${sample.id}/favorite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favorite: next }),
+    });
+    if (!response.ok) throw new Error("failed");
+    const body = await response.json();
+    const saved = Boolean(body.favorite);
+    sample.favorite = saved;
+    if (current && current.id === sample.id) current.favorite = saved;
+    if (listed) listed.favorite = saved;
+    paintRowFavorite(sample.id, saved);
+    if (favoritesOnly && !saved) {
+      offset = 0;
+      refreshList();
+    }
+  } catch (_) {
+    sample.favorite = prev;
+    if (current && current.id === sample.id) current.favorite = prev;
+    if (listed) listed.favorite = prev;
+    paintRowFavorite(sample.id, prev);
+  }
+}
+
 function renderHit(sample) {
   const li = document.createElement("li");
   li.className = "hit" + (current && current.id === sample.id ? " on" : "");
@@ -966,6 +1022,18 @@ function renderHit(sample) {
   play.addEventListener("click", (event) => {
     event.stopPropagation();
     toggle(sample);
+  });
+
+  const fav = document.createElement("button");
+  fav.type = "button";
+  fav.className = "hit-fav" + (sample.favorite ? " on" : "");
+  fav.textContent = sample.favorite ? "★" : "☆";
+  fav.setAttribute("aria-label", "Favorite");
+  fav.setAttribute("aria-pressed", sample.favorite ? "true" : "false");
+  fav.title = sample.favorite ? "Remove favorite (F)" : "Favorite (F)";
+  fav.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleFavorite(sample);
   });
 
   const body = document.createElement("div");
@@ -990,7 +1058,7 @@ function renderHit(sample) {
   dur.className = "dur";
   dur.textContent = fmtDur(sample.duration);
 
-  li.append(play, body, bpm, key, dur);
+  li.append(play, fav, body, bpm, key, dur);
   li.addEventListener("click", () => {
     if (li.dataset.dragged) {
       delete li.dataset.dragged;
@@ -1081,6 +1149,8 @@ function dragFile(sample) {
     const bits = [stem];
     if (shiftOf(sample) && targetKey()) bits.push(targetKey());
     if (project.bpm && sample.bpm) bits.push(`${Math.round(project.bpm)}bpm`);
+    if (currentStretch === 0.5) bits.push("half");
+    else if (currentStretch === 2) bits.push("2x");
     return {
       name: safeName(`${bits.join(" ")}.wav`),
       url: `${location.origin}/api/samples/${sample.id}/file${query}`,
@@ -1167,6 +1237,13 @@ function showCurrent(sample) {
   }
 }
 
+function getDecodeContext() {
+  if (!decodeCtx || decodeCtx.state === "closed") {
+    decodeCtx = new AudioContext();
+  }
+  return decodeCtx;
+}
+
 async function showWaveform(sample, token) {
   const response = await fetch(`/api/samples/${sample.id}/preview${matchQuery(sample)}`);
   if (token !== loadToken) return false;
@@ -1185,14 +1262,12 @@ async function showWaveform(sample, token) {
   blobUrl = URL.createObjectURL(new Blob([bytes], { type }));
   audio.src = blobUrl;
   applyPitch(sample);
-  const ctx = new AudioContext();
   try {
-    const decoded = await ctx.decodeAudioData(bytes.slice(0));
+    const decoded = await getDecodeContext().decodeAudioData(bytes.slice(0));
+    if (token !== loadToken) return false;
     peaks = peaksFrom(decoded, Math.max(80, Math.floor(wave.clientWidth || 600)));
   } catch (_) {
     peaks = null;
-  } finally {
-    await ctx.close();
   }
   drawWave();
   placePlayhead();
@@ -1249,7 +1324,7 @@ async function playLinked(sample, token) {
       id: sample.id,
       semitones: shiftOf(sample) || 0,
       bpm: project.bpm,
-      stretch: 1,
+      stretch: currentStretch,
       repeat: $("repeat").value || null,
     }),
   });
@@ -1457,6 +1532,17 @@ async function playPrevious() {
   }
 }
 
+async function playRandom() {
+  const query = filterParams();
+  if (current) query.set("exclude", String(current.id));
+  const response = await fetch(`/api/samples/random?${query}`);
+  if (!response.ok) return;
+  const body = await response.json();
+  if (!body.item) return;
+  scrollToSample(body.item.id);
+  await play(body.item);
+}
+
 function toggle(sample) {
   if (!sample) return;
   if (current && current.id === sample.id && isPlaying()) {
@@ -1608,10 +1694,73 @@ function applyFontScale(scale) {
   $("font-up").disabled = next >= FONT_MAX;
 }
 
+const VOL_KEY = "hoarder-volume";
+let lastVolume = 1;
+
+function applyVolume(raw, persist = true) {
+  const vol = Math.min(1, Math.max(0, Number.isFinite(raw) ? raw : 1));
+  if (vol > 0) lastVolume = vol;
+  audio.volume = vol;
+  const slider = $("volume");
+  if (slider) slider.value = String(vol);
+  const mute = $("vol-mute");
+  if (mute) {
+    const muted = vol <= 0;
+    mute.classList.toggle("muted", muted);
+    mute.setAttribute("aria-pressed", muted ? "true" : "false");
+    mute.title = muted ? "Unmute" : "Mute";
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(VOL_KEY, String(vol));
+    } catch (_) {}
+  }
+}
+
 function bind() {
   try {
     $("hide-dupes").checked = localStorage.getItem("hoarder-hide-dupes") !== "0";
   } catch (_) {}
+
+  let savedVol = 1;
+  try {
+    const raw = localStorage.getItem(VOL_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) savedVol = parsed;
+    }
+  } catch (_) {}
+  applyVolume(savedVol, false);
+  $("volume").addEventListener("input", () => applyVolume(Number($("volume").value)));
+  $("vol-mute").addEventListener("click", () => {
+    if (audio.volume > 0) applyVolume(0);
+    else applyVolume(lastVolume > 0 ? lastVolume : 0.8);
+  });
+
+  $("fav-filter").addEventListener("click", () => {
+    favoritesOnly = !favoritesOnly;
+    const btn = $("fav-filter");
+    btn.classList.toggle("on", favoritesOnly);
+    btn.setAttribute("aria-pressed", favoritesOnly ? "true" : "false");
+    offset = 0;
+    refreshList();
+  });
+
+  $("stretch").addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-stretch]");
+    if (!btn) return;
+    const next = Number(btn.dataset.stretch);
+    if (![0.5, 1, 2].includes(next) || next === currentStretch) return;
+    currentStretch = next;
+    for (const item of $("stretch").querySelectorAll("button[data-stretch]")) {
+      const on = Number(item.dataset.stretch) === currentStretch;
+      item.classList.toggle("on", on);
+      item.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    if (!current) return;
+    $("now-name").textContent = pitchedLabel(current);
+    if (isPlaying()) play(current);
+  });
 
   applyFontScale(currentFontScale());
   $("font-down").addEventListener("click", () => applyFontScale(currentFontScale() - FONT_STEP));
@@ -1840,6 +1989,18 @@ function bind() {
         $("now-path").textContent = String(err);
       });
     }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
+      if (event.key === "f" || event.key === "F") {
+        if (!current) return;
+        event.preventDefault();
+        toggleFavorite(current);
+      } else if (event.key === "r" || event.key === "R") {
+        event.preventDefault();
+        playRandom().catch((err) => {
+          $("now-path").textContent = String(err);
+        });
+      }
+    }
   });
 }
 
@@ -1853,7 +2014,12 @@ let supportShown = new Set();
 bind();
 watchUse();
 refreshProject();
-setInterval(refreshProject, 2000);
+setInterval(() => {
+  if (!document.hidden) refreshProject();
+}, 2000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshProject();
+});
 refreshStatus()
   .then(() => refreshList())
   .then(() => {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from hoarder.livebpm import tempo_ratio
@@ -18,6 +19,7 @@ MAX_PREVIEW_BYTES = 80 * 1024 * 1024
 
 _CACHE: dict[tuple, bytes] = {}
 _CACHE_ORDER: list[tuple] = []
+_CACHE_LOCK = threading.Lock()
 _CACHE_MAX = 6
 
 
@@ -46,17 +48,21 @@ def browser_wav(path: Path) -> bytes:
 
 
 def _cached(path: Path, semitones: int, tempo: float) -> bytes:
-    if path.stat().st_size > MAX_PREVIEW_BYTES:
+    stat = path.stat()
+    if stat.st_size > MAX_PREVIEW_BYTES:
         raise ValueError("file is too large to render")
-    key = (str(path), path.stat().st_mtime, semitones, round(tempo, 4))
-    cached = _CACHE.get(key)
-    if cached is not None:
-        return cached
+    key = (str(path), stat.st_mtime, semitones, round(tempo, 4))
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+        if cached is not None:
+            return cached
     rendered = _render(path, semitones, tempo)
-    _CACHE[key] = rendered
-    _CACHE_ORDER.append(key)
-    while len(_CACHE_ORDER) > _CACHE_MAX:
-        _CACHE.pop(_CACHE_ORDER.pop(0), None)
+    with _CACHE_LOCK:
+        if key not in _CACHE:
+            _CACHE[key] = rendered
+            _CACHE_ORDER.append(key)
+            while len(_CACHE_ORDER) > _CACHE_MAX:
+                _CACHE.pop(_CACHE_ORDER.pop(0), None)
     return rendered
 
 

@@ -26,7 +26,9 @@ from hoarder.db import (
     get_sample,
     init_db,
     query_samples,
+    random_sample,
     row_dict,
+    set_sample_favorite,
     set_sample_tags,
     visible_ids,
 )
@@ -160,6 +162,7 @@ def create_app(
         genres: str = "",
         exclude_genres: str = "",
         unique: bool = False,
+        favorite: bool = False,
         min_sec: float | None = None,
         max_sec: float | None = None,
         min_bpm: float | None = None,
@@ -199,6 +202,7 @@ def create_app(
                 genres=genres,
                 exclude_genres=exclude_genres,
                 unique_names=unique,
+                favorites_only=favorite,
                 sort=sort,
                 direction=direction,
                 limit=limit,
@@ -216,16 +220,72 @@ def create_app(
             "items": items,
         }
 
+    @app.get("/api/samples/random")
+    def sample_random(
+        q: str = "",
+        root: str = "",
+        pack: str = "",
+        kind: str = "",
+        roles: str = "",
+        genres: str = "",
+        exclude_genres: str = "",
+        unique: bool = False,
+        favorite: bool = False,
+        min_sec: float | None = None,
+        max_sec: float | None = None,
+        min_bpm: float | None = None,
+        max_bpm: float | None = None,
+        key: str = "",
+        exclude: int | None = None,
+    ) -> dict:
+        if min_sec is not None and min_sec < 0:
+            raise HTTPException(400, "min_sec must be >= 0")
+        if max_sec is not None and max_sec < 0:
+            raise HTTPException(400, "max_sec must be >= 0")
+        if min_bpm is not None and min_bpm < 0:
+            raise HTTPException(400, "min_bpm must be >= 0")
+        if max_bpm is not None and max_bpm < 0:
+            raise HTTPException(400, "max_bpm must be >= 0")
+        if min_sec is not None and max_sec is not None and min_sec > max_sec:
+            return {"item": None}
+        conn = connect(database)
+        try:
+            row = random_sample(
+                conn,
+                q=q,
+                root=root,
+                pack=pack,
+                kind=kind,
+                min_sec=min_sec,
+                max_sec=max_sec,
+                min_bpm=min_bpm,
+                max_bpm=max_bpm,
+                key=key,
+                roles=roles,
+                genres=genres,
+                exclude_genres=exclude_genres,
+                unique_names=unique,
+                favorites_only=favorite,
+                exclude_id=exclude,
+            )
+        finally:
+            conn.close()
+        return {"item": _public_sample(row_dict(row)) if row is not None else None}
+
     @app.get("/api/project")
     def project(request: Request) -> dict:
-        status = dict(project_status())
         link = getattr(request.app.state, "link", None)
         snap = link.snapshot() if link is not None else empty_snapshot()
-        status["link"] = snap
         if snap["connected"] and snap["bpm"]:
-            status["running"] = True
-            status["bpm"] = snap["bpm"]
-            status["name"] = snap["host"] or status["name"]
+            return {
+                "running": True,
+                "bpm": snap["bpm"],
+                "name": snap["host"] or "",
+                "path": "",
+                "link": snap,
+            }
+        status = dict(project_status())
+        status["link"] = snap
         return status
 
     @app.get("/api/link")
@@ -297,9 +357,12 @@ def create_app(
         request: Request,
         semitones: int = Query(0, ge=-12, le=12),
         bpm: float | None = Query(None, ge=40, le=250),
+        stretch: float = Query(1.0),
     ):
+        if stretch not in STRETCHES:
+            raise HTTPException(400, "stretch must be 0.5, 1, or 2")
         row, path = _load(request, sample_id)
-        matched = _matched(path, semitones, bpm, row["bpm"])
+        matched = _matched(path, semitones, bpm, row["bpm"], float(stretch))
         if matched is None:
             return FileResponse(
                 path,
@@ -307,7 +370,7 @@ def create_app(
                 filename=path.name,
                 content_disposition_type="inline",
             )
-        filename = _matched_name(path, semitones, bpm, row["bpm"])
+        filename = _matched_name(path, semitones, bpm, row["bpm"], float(stretch))
         return Response(
             content=matched,
             media_type="audio/wav",
@@ -332,6 +395,17 @@ def create_app(
         if saved is None:
             raise HTTPException(404, "sample not in the catalog")
         return saved
+
+    @app.post("/api/samples/{sample_id}/favorite")
+    def sample_favorite(sample_id: int, request: Request, body: SampleFavorite) -> dict:
+        conn = connect(request.app.state.db_path)
+        try:
+            saved = set_sample_favorite(conn, sample_id, body.favorite)
+        finally:
+            conn.close()
+        if saved is None:
+            raise HTTPException(404, "sample not in the catalog")
+        return {"id": sample_id, "favorite": saved}
 
     @app.post("/api/samples/{sample_id}/copy")
     async def copy_sample(sample_id: int, request: Request, body: SampleCopy) -> dict:
@@ -364,9 +438,12 @@ def create_app(
         request: Request,
         semitones: int = Query(0, ge=-12, le=12),
         bpm: float | None = Query(None, ge=40, le=250),
+        stretch: float = Query(1.0),
     ):
+        if stretch not in STRETCHES:
+            raise HTTPException(400, "stretch must be 0.5, 1, or 2")
         row, path = _load(request, sample_id)
-        matched = _matched(path, semitones, bpm, row["bpm"])
+        matched = _matched(path, semitones, bpm, row["bpm"], float(stretch))
         if matched is not None:
             return Response(
                 content=matched,
@@ -395,19 +472,35 @@ def create_app(
     return app
 
 
-def _matched(path: Path, semitones: int, bpm: float | None, sample_bpm: float | None) -> bytes | None:
+def _matched(
+    path: Path,
+    semitones: int,
+    bpm: float | None,
+    sample_bpm: float | None,
+    stretch: float = 1.0,
+) -> bytes | None:
     try:
-        return match_sample(path, semitones, bpm, sample_bpm)
+        return match_sample(path, semitones, bpm, sample_bpm, stretch)
     except ValueError as exc:
         raise HTTPException(415, str(exc)) from exc
 
 
-def _matched_name(path: Path, semitones: int, bpm: float | None, sample_bpm: float | None) -> str:
+def _matched_name(
+    path: Path,
+    semitones: int,
+    bpm: float | None,
+    sample_bpm: float | None,
+    stretch: float = 1.0,
+) -> str:
     bits = [path.stem]
     if semitones:
         bits.append(f"{'+' if semitones > 0 else ''}{semitones}")
     if bpm and sample_bpm:
         bits.append(f"{bpm:g}bpm")
+    if stretch == 0.5:
+        bits.append("half")
+    elif stretch == 2:
+        bits.append("2x")
     return f"{' '.join(bits)}.wav"
 
 
@@ -534,6 +627,10 @@ class SampleTags(BaseModel):
     genres: list[str] = []
 
 
+class SampleFavorite(BaseModel):
+    favorite: bool
+
+
 class SampleCopy(BaseModel):
     semitones: int = Field(0, ge=-12, le=12)
     bpm: float | None = Field(None, ge=1, le=999)
@@ -568,6 +665,7 @@ def _public_sample(item: dict) -> dict:
     for column in ("role_add", "role_remove", "genre_add", "genre_remove"):
         item.pop(column, None)
     item["key"] = item.pop("musical_key", None) or ""
+    item["favorite"] = bool(item.get("favorite"))
     return item
 
 

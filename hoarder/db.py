@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS samples (
   genre_remove TEXT NOT NULL DEFAULT '',
   musical_key TEXT NOT NULL DEFAULT '',
   bpm REAL,
-  dupe INTEGER NOT NULL DEFAULT 0
+  dupe INTEGER NOT NULL DEFAULT 0,
+  favorite INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -63,6 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_samples_name ON samples(name);
 LATE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_samples_bpm ON samples(bpm);
 CREATE INDEX IF NOT EXISTS idx_samples_key ON samples(musical_key);
+CREATE INDEX IF NOT EXISTS idx_samples_favorite ON samples(favorite);
 """
 
 # Pitch, then major before minor. The leading musical_key = '' keeps blanks last.
@@ -124,6 +126,8 @@ def init_db(db_path: Path) -> None:
             conn.execute("ALTER TABLE samples ADD COLUMN bpm REAL")
         if "dupe" not in cols:
             conn.execute("ALTER TABLE samples ADD COLUMN dupe INTEGER NOT NULL DEFAULT 0")
+        if "favorite" not in cols:
+            conn.execute("ALTER TABLE samples ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
         for column in ("role_add", "role_remove", "genre_add", "genre_remove"):
             if column not in cols:
                 conn.execute(f"ALTER TABLE samples ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
@@ -316,6 +320,21 @@ def _overlay(guessed: list[str], wanted: list[str], encode) -> tuple[str, str]:
     return encode(want - guess), encode(guess - want)
 
 
+def set_sample_favorite(
+    conn: sqlite3.Connection,
+    sample_id: int,
+    favorite: bool,
+) -> bool | None:
+    """Persist whether a sample is starred. Survives rescans."""
+    row = get_sample(conn, sample_id)
+    if row is None:
+        return None
+    flag = 1 if favorite else 0
+    conn.execute("UPDATE samples SET favorite = ? WHERE id = ?", (flag, sample_id))
+    conn.commit()
+    return bool(flag)
+
+
 def get_sample(conn: sqlite3.Connection, sample_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM samples WHERE id = ?", (sample_id,)).fetchone()
 
@@ -341,13 +360,14 @@ def query_samples(
     genres: str = "",
     exclude_genres: str = "",
     unique_names: bool = False,
+    favorites_only: bool = False,
     sort: str = "name",
     direction: str = "asc",
     limit: int = 80,
     offset: int = 0,
 ) -> tuple[int, list[sqlite3.Row]]:
     where, params = _where(
-        q, root, pack, kind, min_sec, max_sec, roles, genres, exclude_genres, min_bpm, max_bpm, key
+        q, root, pack, kind, min_sec, max_sec, roles, genres, exclude_genres, min_bpm, max_bpm, key, favorites_only
     )
     if unique_names:
         where += " AND dupe = 0"
@@ -360,7 +380,7 @@ def query_samples(
         f"""
         SELECT id, name, ext, root, pack, folder, path, size, duration,
                sample_rate, channels, bit_depth, roles, genres,
-               role_add, role_remove, genre_add, genre_remove, musical_key, bpm
+               role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite
         FROM samples
         WHERE {where}
         ORDER BY {order}
@@ -369,6 +389,48 @@ def query_samples(
         [*params, limit, offset],
     ).fetchall()
     return int(total), rows
+
+
+def random_sample(
+    conn: sqlite3.Connection,
+    *,
+    q: str = "",
+    root: str = "",
+    pack: str = "",
+    kind: str = "",
+    min_sec: float | None = None,
+    max_sec: float | None = None,
+    min_bpm: float | None = None,
+    max_bpm: float | None = None,
+    key: str = "",
+    roles: str = "",
+    genres: str = "",
+    exclude_genres: str = "",
+    unique_names: bool = False,
+    favorites_only: bool = False,
+    exclude_id: int | None = None,
+) -> sqlite3.Row | None:
+    where, params = _where(
+        q, root, pack, kind, min_sec, max_sec, roles, genres, exclude_genres, min_bpm, max_bpm, key, favorites_only
+    )
+    if unique_names:
+        where += " AND dupe = 0"
+    cols = (
+        "id, name, ext, root, pack, folder, path, size, duration, "
+        "sample_rate, channels, bit_depth, roles, genres, "
+        "role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite"
+    )
+    if exclude_id is not None:
+        row = conn.execute(
+            f"SELECT {cols} FROM samples WHERE {where} AND id != ? ORDER BY RANDOM() LIMIT 1",
+            [*params, exclude_id],
+        ).fetchone()
+        if row is not None:
+            return row
+    return conn.execute(
+        f"SELECT {cols} FROM samples WHERE {where} ORDER BY RANDOM() LIMIT 1",
+        params,
+    ).fetchone()
 
 
 def _where(
@@ -384,6 +446,7 @@ def _where(
     min_bpm: float | None = None,
     max_bpm: float | None = None,
     key: str = "",
+    favorites_only: bool = False,
 ) -> tuple[str, list[Any]]:
     clauses = ["1=1"]
     params: list[Any] = []
@@ -428,6 +491,8 @@ def _where(
     for genre in known_genres(exclude_genres):
         clauses.append(f"NOT {_carries('genres', 'genre_add', 'genre_remove')}")
         params.extend([f"% {genre} %", f"% {genre} %", f"% {genre} %"])
+    if favorites_only:
+        clauses.append("favorite = 1")
     return " AND ".join(clauses), params
 
 

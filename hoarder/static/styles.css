@@ -328,6 +328,18 @@ html[data-theme="rainbow"] body {
   line-height: 1.5;
 }
 
+.help-block kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-slot);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.9em;
+  line-height: 1.35;
+}
+
 .help-sign {
   margin-top: 8px;
   text-align: right;
@@ -424,6 +436,120 @@ html[data-theme="rainbow"] body {
 
 .key-field { min-width: 96px; }
 
+.vol-field { min-width: 0; }
+
+.vol-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+}
+
+.vol-mute {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.vol-mute:hover { color: var(--text); }
+.vol-mute .vol-off { display: none; }
+.vol-mute.muted { color: var(--text-faint); }
+.vol-mute.muted .vol-on { display: none; }
+.vol-mute.muted .vol-off { display: block; }
+
+.vol-slider {
+  width: 72px;
+  height: 22px;
+  margin: 0;
+  padding: 0 !important;
+  min-height: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  appearance: none;
+  cursor: pointer;
+}
+
+.vol-slider:focus {
+  box-shadow: none !important;
+}
+
+.vol-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.vol-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-elev);
+  background: var(--accent);
+  cursor: grab;
+}
+
+.vol-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  border: 0;
+}
+
+.vol-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-elev);
+  background: var(--accent);
+  cursor: grab;
+}
+
+.speed-field { min-width: 0; }
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.seg button {
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
+  padding: 0 8px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.seg button:last-child { border-right: 0; }
+
+.seg button:hover {
+  color: var(--text);
+  background: var(--bg-slot-hover);
+}
+
+.seg button.on,
+.seg button.on:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
 .bpm-field { min-width: 0; }
 
 .bpm-field input { width: 76px; }
@@ -470,6 +596,27 @@ html[data-theme="rainbow"] body {
 .genre-menu .btn.on {
   border-color: var(--warn);
   color: var(--text);
+}
+
+.fav-filter {
+  white-space: nowrap;
+  gap: 5px;
+}
+
+.fav-filter .fav-star {
+  color: var(--text-faint);
+  line-height: 1;
+}
+
+.fav-filter:hover .fav-star,
+.fav-filter.on .fav-star {
+  color: var(--warn);
+}
+
+.fav-filter.on {
+  border-color: var(--warn);
+  color: var(--text);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 
 .genre-menu .menu-panel {
@@ -926,7 +1073,7 @@ html[data-theme="rainbow"] body {
 .hit,
 .hit-head {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 64px 58px 72px;
+  grid-template-columns: 32px 26px minmax(0, 1fr) 64px 58px 72px;
   gap: 6px 10px;
   align-items: center;
 }
@@ -1015,6 +1162,30 @@ html[data-theme="rainbow"] body {
 }
 
 .hit-play:hover { border-color: var(--accent); }
+
+.hit-fav {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hit-fav:hover {
+  color: var(--warn);
+  background: var(--bg-slot-hover);
+}
+
+.hit-fav.on {
+  color: var(--warn);
+}
 
 .name {
   font-family: var(--mono);

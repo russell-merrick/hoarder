@@ -16,7 +16,7 @@
       }
     } catch (err) {}
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=40" />
+  <link rel="stylesheet" href="/static/styles.css?v=41" />
 </head>
 <body>
   <div class="app">
@@ -24,7 +24,7 @@
       <div class="brand">
         <span class="led" aria-hidden="true"></span>
         <h1>hoarder</h1>
-        <p class="tagline">your samples, organized</p>
+        <p class="tagline">by Russell Merrick · your samples, organized</p>
       </div>
       <div class="topbar-actions">
         <p class="counts" id="counts">—</p>
@@ -47,23 +47,23 @@
               <div class="help-grid">
                 <section class="help-block">
                   <h2>Find</h2>
-                  <p>Search matches words in the name, folder, or pack, in any order. Open Genre and check the ones you want. Several at once mean all of them. BPM and key come from the filename.</p>
+                  <p>Search matches words in the name, folder, or pack, in any order. Open Genre to combine genres, or toggle ★ Favorites. BPM and key come from the filename.</p>
                 </section>
                 <section class="help-block">
-                  <h2>Tags</h2>
-                  <p>The + on a row adds or removes that file's tags. A rescan keeps the edits.</p>
+                  <h2>Tags &amp; favorites</h2>
+                  <p>The + on a row edits its tags; the ☆ stars a favorite. Rescans keep both.</p>
                 </section>
                 <section class="help-block">
-                  <h2>Play</h2>
-                  <p>Space plays and pauses. Up and down move through the list. / focuses search.</p>
+                  <h2>Shortcuts</h2>
+                  <p><kbd>Space</kbd> play/stop · <kbd>↑</kbd>/<kbd>↓</kbd> prev/next · <kbd>/</kbd> search · <kbd>F</kbd> favorite · <kbd>R</kbd> random match · <kbd>Esc</kbd> close menus.</p>
                 </section>
                 <section class="help-block">
-                  <h2>Pitch and tempo</h2>
-                  <p>To key changes pitch only. A relative key already fits, so an A minor loop in C major does not move. Repeat restarts the sample on that grid, including when the file is already a loop.</p>
+                  <h2>Pitch &amp; tempo</h2>
+                  <p>To key shifts pitch only (relative keys stay put). Speed (<kbd>½×</kbd>/<kbd>1×</kbd>/<kbd>2×</kbd>) halves or doubles tempo. Repeat restarts on that grid.</p>
                 </section>
                 <section class="help-block">
                   <h2>Into Ableton</h2>
-                  <p>Drag a row onto a track and keep holding until it lands. The file is pitched, tempo-matched, and trimmed to Repeat. The original stays put. Right-click a row to open it in Explorer, or to copy that same file.</p>
+                  <p>Drag a row onto a track and hold until it lands—pitched, stretched, and trimmed to Repeat. Right-click a row to open in Explorer or copy that file.</p>
                 </section>
               </div>
               <section class="help-block">
@@ -119,6 +119,7 @@
           <button type="button" class="btn ghost" id="genre-btn" aria-expanded="false" aria-controls="genre-panel">Any</button>
           <div class="menu-panel" id="genre-panel" hidden></div>
         </div>
+        <button type="button" class="btn ghost fav-filter" id="fav-filter" aria-pressed="false" title="Show only favorites"><span class="fav-star" aria-hidden="true">★</span> Favorites</button>
       </div>
       <div class="tag-row">
         <span class="tag-label">Sample</span>
@@ -158,6 +159,7 @@
       <ul id="hits" class="hits">
         <li class="hit-head" id="hit-head">
           <span></span>
+          <span></span>
           <button type="button" class="col-sort" data-sort="name">File name<span class="arrow" aria-hidden="true"></span></button>
           <button type="button" class="col-sort end" data-sort="bpm">BPM<span class="arrow" aria-hidden="true"></span></button>
           <button type="button" class="col-sort end" data-sort="key">Key<span class="arrow" aria-hidden="true"></span></button>
@@ -179,6 +181,28 @@
           <span class="dim" id="now-path"></span>
         </div>
         <span class="dur" id="now-time">0:00</span>
+        <div class="field vol-field">
+          <span>Vol</span>
+          <div class="vol-ctrl">
+            <button type="button" class="vol-mute" id="vol-mute" aria-label="Mute" aria-pressed="false" title="Mute">
+              <svg class="vol-on" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.05A4.49 4.49 0 0 0 16.5 12zm-2.5-8.77v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/>
+              </svg>
+              <svg class="vol-off" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.59 3L19 9.59 17.59 8.17 15.17 10.59 12.76 8.17 11.34 9.59 13.76 12l-2.42 2.41 1.42 1.42 2.41-2.42 2.42 2.42 1.41-1.42L16.59 12z"/>
+              </svg>
+            </button>
+            <input id="volume" class="vol-slider" type="range" min="0" max="1" step="0.01" value="1" aria-label="Preview volume" />
+          </div>
+        </div>
+        <div class="field speed-field">
+          <span>Speed</span>
+          <div class="seg" id="stretch" role="group" aria-label="Playback speed">
+            <button type="button" data-stretch="0.5" aria-pressed="false" title="Half time">½×</button>
+            <button type="button" data-stretch="1" class="on" aria-pressed="true" title="Original speed">1×</button>
+            <button type="button" data-stretch="2" aria-pressed="false" title="Double time">2×</button>
+          </div>
+        </div>
         <label class="field key-field">
           <span>Repeat</span>
           <select id="repeat" aria-label="Repeat">
@@ -227,6 +251,6 @@
       <p class="support-sign">-Russell</p>
     </div>
   </div>
-  <script src="/static/app.js?v=43"></script>
+  <script src="/static/app.js?v=44"></script>
 </body>
 </html>

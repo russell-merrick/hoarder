@@ -1050,6 +1050,131 @@ def test_link_rejects_a_host_message_before_hello(tmp_path: Path) -> None:
         assert client.get("/api/link").json()["connected"] is False
 
 
+def test_favorites_filter_and_survive_rescan(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    kick = root / "Pack" / "kick_01.wav"
+    snare = root / "Pack" / "snare_01.wav"
+    _wav(kick, seconds=0.2)
+    _wav(snare, seconds=0.2)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        items = client.get("/api/samples").json()["items"]
+        by_name = {item["name"]: item for item in items}
+        assert by_name["kick_01.wav"]["favorite"] is False
+        star = client.post(f"/api/samples/{by_name['kick_01.wav']['id']}/favorite", json={"favorite": True})
+        assert star.status_code == 200
+        assert star.json()["favorite"] is True
+        assert client.post("/api/samples/999999/favorite", json={"favorite": True}).status_code == 404
+        favs = client.get("/api/samples", params={"favorite": "1"}).json()
+        assert favs["total"] == 1
+        assert favs["items"][0]["name"] == "kick_01.wav"
+        assert favs["items"][0]["favorite"] is True
+
+        # Touch the file so rescan actually re-upserts the row, and ensure favorite stays set.
+        _wav(kick, seconds=0.3)
+        _run(db, roots)
+        after = client.get("/api/samples", params={"favorite": "1"}).json()
+        assert after["total"] == 1
+        assert after["items"][0]["name"] == "kick_01.wav"
+        assert after["items"][0]["favorite"] is True
+
+
+def test_random_sample_respects_filters_and_exclude(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    _wav(root / "Pack" / "kick_01.wav", seconds=0.2)
+    _wav(root / "Pack" / "kick_02.wav", seconds=0.2)
+    _wav(root / "Pack" / "snare_01.wav", seconds=0.2)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        kicks = client.get("/api/samples", params={"roles": "kick"}).json()["items"]
+        assert len(kicks) == 2
+        first_id, second_id = kicks[0]["id"], kicks[1]["id"]
+        picked = client.get("/api/samples/random", params={"roles": "kick", "exclude": first_id}).json()["item"]
+        assert picked is not None
+        assert picked["id"] == second_id
+
+        # When only one sample matches, exclude still falls back to that sample.
+        only = client.get("/api/samples", params={"roles": "snare"}).json()["items"][0]
+        again = client.get("/api/samples/random", params={"roles": "snare", "exclude": only["id"]}).json()["item"]
+        assert again is not None
+        assert again["id"] == only["id"]
+
+        # When nothing matches, item is None.
+        empty = client.get("/api/samples/random", params={"favorite": "1"}).json()["item"]
+        assert empty is None
+
+
+def test_preview_and_file_accept_stretch(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    sample = root / "Loops" / "synth_loop.wav"
+    _wav(sample, seconds=0.5)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        sample_id = client.get("/api/samples").json()["items"][0]["id"]
+        bad = client.get(f"/api/samples/{sample_id}/preview", params={"stretch": 3})
+        assert bad.status_code == 400
+        half = client.get(f"/api/samples/{sample_id}/preview", params={"stretch": 0.5})
+        assert half.status_code == 200
+        assert half.content[:4] == b"RIFF"
+        half_wav = tmp_path / "half.wav"
+        half_wav.write_bytes(half.content)
+        with wave.open(str(half_wav), "rb") as handle:
+            duration = handle.getnframes() / handle.getframerate()
+        assert 0.85 <= duration <= 1.15
+        dl = client.get(f"/api/samples/{sample_id}/file", params={"stretch": 0.5})
+        assert dl.status_code == 200
+        assert "half" in dl.headers.get("content-disposition", "")
+
+
+def test_project_skips_process_poll_when_link_is_connected(tmp_path: Path, monkeypatch) -> None:
+    import hoarder.app as app_mod
+
+    called = {"count": 0}
+
+    def fail_if_called():
+        called["count"] += 1
+        return {"running": False, "bpm": None, "name": "", "path": ""}
+
+    monkeypatch.setattr(app_mod, "project_status", fail_if_called)
+
+    class _FakeLink:
+        def snapshot(self) -> dict:
+            return {
+                "connected": True,
+                "armed": True,
+                "format": "vst3",
+                "host": "Ableton Live",
+                "session": "s1",
+                "bpm": 128.0,
+                "ppq": 0.0,
+                "playing": True,
+                "recording": False,
+                "meter": [4, 4],
+                "sample_rate": 48000.0,
+                "age_ms": 0.0,
+            }
+
+    app = create_app(tmp_path / "library.db", [], scan_on_start=False)
+    app.state.link = _FakeLink()
+    with TestClient(app) as client:
+        res = client.get("/api/project")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["running"] is True
+        assert body["bpm"] == 128.0
+        assert body["name"] == "Ableton Live"
+        assert called["count"] == 0
+
+
 def _row(name: str, pack: str, duration: float | None) -> dict:
     return {
         "path": f"C:\\samples\\{pack}\\{name}",

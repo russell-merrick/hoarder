@@ -35,8 +35,6 @@ DRAGDROP_S_CANCEL = 0x00040101
 DRAGDROP_S_USEDEFAULTCURSORS = 0x00040102
 DROPEFFECT_COPY = 1
 
-_alive: list[object] = []
-
 
 class _GUID(ctypes.Structure):
     _fields_ = [
@@ -269,9 +267,10 @@ def _enum_qi(this, iid, out):
     return _hr(E_NOINTERFACE)
 
 
-def make_data_object(path: Path):
+def make_data_object(path: Path, alive: list[object] | None = None):
     """IDataObject that offers this one file. The object stays alive with the returned tuple."""
-    state = {"path": path, "down": False}
+    keep = alive if alive is not None else []
+    state = {"path": path, "down": False, "keep": keep}
 
     def get_data(_this, fmt, medium):
         if not _matches(fmt.contents):
@@ -286,7 +285,7 @@ def make_data_object(path: Path):
 
     def enum_formats(_this, _direction, out):
         enum, enum_vtbl = _make_enum()
-        _alive.append((enum, enum_vtbl))
+        keep.append((enum, enum_vtbl))
         out[0] = ctypes.addressof(enum)
         return S_OK
 
@@ -305,7 +304,8 @@ def make_data_object(path: Path):
         _ENUMADVISE(_notimpl),
     )
     obj = _DataObject(ctypes.pointer(vtbl))
-    _alive.append((obj, vtbl, state))
+    if alive is not None:
+        alive.append((obj, vtbl, state))
     return obj, vtbl
 
 
@@ -349,7 +349,7 @@ def _button_down() -> bool:
     return bool(user32.GetAsyncKeyState(0x01) & 0x8000)
 
 
-def make_drop_source():
+def make_drop_source(alive: list[object] | None = None):
     state = {"down": False}
 
     def query_continue(_this, escape, keys):
@@ -376,7 +376,8 @@ def make_drop_source():
         _FEEDBACK(feedback),
     )
     obj = _DropSource(ctypes.pointer(vtbl))
-    _alive.append((obj, vtbl, state))
+    if alive is not None:
+        alive.append((obj, vtbl, state))
     return obj, vtbl
 
 
@@ -444,9 +445,10 @@ def _drag_now(path: Path) -> int:
     ole32.DoDragDrop.restype = ctypes.HRESULT
     attached = _attach_cursor_thread(user32)
     timer = user32.SetTimer(None, 0, 30, None)
+    alive: list[object] = []
     try:
-        data, _data_vtbl = make_data_object(path)
-        source, _source_vtbl = make_drop_source()
+        data, _data_vtbl = make_data_object(path, alive=alive)
+        source, _source_vtbl = make_drop_source(alive=alive)
         effect = wintypes.DWORD(0)
         ole32.DoDragDrop(
             ctypes.addressof(data),
@@ -456,6 +458,7 @@ def _drag_now(path: Path) -> int:
         )
         return int(effect.value)
     finally:
+        alive.clear()
         if timer:
             user32.KillTimer(None, timer)
         if attached:
