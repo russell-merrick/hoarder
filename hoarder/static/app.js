@@ -257,7 +257,7 @@ function fmtClock(seconds) {
 }
 
 function folderText(sample) {
-  const folder = (sample.folder || sample.pack || "").replace(/\\/g, " / ");
+  const folder = (sample.folder || sample.pack || "").replace(/[\\/]/g, " / ");
   return folder;
 }
 
@@ -1195,6 +1195,8 @@ function openFolderMenu(rootId, folder, x, y) {
   menuFolder = { root: rootId, folder: folder || "" };
   $("open-explorer").textContent = isMac ? "Open in Finder" : "Open in Explorer";
   $("copy-modified").hidden = true;
+  const crateMenu = $("menu-crate");
+  if (crateMenu) crateMenu.hidden = true;
   positionFileMenu(x, y);
 }
 
@@ -1259,24 +1261,45 @@ function warm(sample) {
   inflight.set(sample.id, pending);
 }
 
+const REPEAT_NAME = {
+  "1/16": "16th",
+  "1/8": "8th",
+  "1/4": "quarter",
+  "1/2": "half-note",
+  "1bar": "1bar",
+  "2bar": "2bar",
+  "4bar": "4bar",
+};
+
 function dragFile(sample) {
-  if (link.connected) {
+  if (sample.kind === "preset") {
     return {
       name: safeName(sample.name),
       url: `${location.origin}/api/samples/${sample.id}/file`,
     };
   }
-  const query = matchQuery(sample);
+  const body = renderBody(sample);
+  const params = new URLSearchParams();
+  if (body.semitones) params.set("semitones", String(body.semitones));
+  const useBpm = body.bpm && (sample.bpm || body.repeat);
+  if (useBpm) params.set("bpm", String(body.bpm));
+  if (body.stretch !== 1) params.set("stretch", String(body.stretch));
+  if (body.repeat) {
+    params.set("repeat", body.repeat);
+    if (body.meter && body.meter !== 4) params.set("meter", String(body.meter));
+  }
+  const query = params.toString();
   if (query) {
     const stem = safeName(sample.name).replace(/\.[^.]+$/i, "");
     const bits = [stem];
-    if (shiftOf(sample) && targetKey()) bits.push(targetKey());
-    if (project.bpm && sample.bpm) bits.push(`${Math.round(project.bpm)}bpm`);
-    if (currentStretch === 0.5) bits.push("half");
-    else if (currentStretch === 2) bits.push("2x");
+    if (body.semitones && targetKey()) bits.push(targetKey());
+    if (body.bpm && sample.bpm) bits.push(`${Math.round(body.bpm)}bpm`);
+    if (body.repeat && REPEAT_NAME[body.repeat]) bits.push(REPEAT_NAME[body.repeat]);
+    if (body.stretch === 0.5) bits.push("half");
+    else if (body.stretch === 2) bits.push("2x");
     return {
       name: safeName(`${bits.join(" ")}.wav`),
-      url: `${location.origin}/api/samples/${sample.id}/file${query}`,
+      url: `${location.origin}/api/samples/${sample.id}/file?${query}`,
     };
   }
   return {

@@ -168,6 +168,29 @@ def copy_file(path: Path) -> None:
 
 def files_on_clipboard() -> list[str]:
     """File paths currently on the clipboard. Empty when the clipboard holds something else."""
+    if sys.platform == "darwin":
+        result = subprocess.run(
+            [
+                "osascript",
+                "-e",
+                "try",
+                "-e",
+                "return POSIX path of (the clipboard as «class furl»)",
+                "-e",
+                "on error",
+                "-e",
+                'return ""',
+                "-e",
+                "end try",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            return []
+        line = result.stdout.strip()
+        return [line] if line else []
     _kernel32, user32, shell32 = _libraries()
     with _lock:
         _open(user32)
@@ -189,6 +212,15 @@ def files_on_clipboard() -> list[str]:
 
 def clear_clipboard() -> None:
     """Drop whatever is on the clipboard."""
+    if sys.platform == "darwin":
+        result = subprocess.run(
+            ["osascript", "-e", 'set the clipboard to ""'],
+            check=False,
+            capture_output=True,
+        )
+        if result.returncode != 0:
+            raise OSError("could not empty the clipboard")
+        return
     _kernel32, user32, _shell32 = _libraries()
     with _lock:
         _open(user32)

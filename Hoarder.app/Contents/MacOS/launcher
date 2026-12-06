@@ -2,6 +2,9 @@
 # Start Hoarder if it is not already up, then open it in an app window.
 set -u
 
+# GUI launches from Finder start with a minimal PATH that omits Homebrew and Python frameworks.
+export PATH="/opt/homebrew/bin:/usr/local/bin:/Library/Frameworks/Python.framework/Versions/Current/bin:$HOME/.local/bin:$PATH"
+
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 url="http://127.0.0.1:8770"
 log="$HOME/Library/Logs/Hoarder/launch.log"
@@ -21,7 +24,9 @@ up() {
 
 if ! up; then
   python=""
-  if command -v python3 >/dev/null 2>&1; then
+  if [[ -x "$root/.venv/bin/python" ]]; then
+    python="$root/.venv/bin/python"
+  elif command -v python3 >/dev/null 2>&1; then
     python="$(command -v python3)"
   elif command -v python >/dev/null 2>&1; then
     python="$(command -v python)"

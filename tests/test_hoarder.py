@@ -1361,6 +1361,100 @@ def test_clipboard_copy_on_mac_uses_osascript(tmp_path: Path, monkeypatch) -> No
     assert calls[0][-1] == str(target.resolve())
 
 
+def test_clipboard_read_and_clear_on_mac(monkeypatch) -> None:
+    import hoarder.clipboard as clip_mod
+
+    calls: list[list[str]] = []
+
+    def fake_run(args, **_kwargs):
+        calls.append(args)
+        if any("POSIX path" in part for part in args):
+            return subprocess.CompletedProcess(args, 0, stdout="/Users/test/kick.wav\n", stderr="")
+        return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(clip_mod.sys, "platform", "darwin")
+    monkeypatch.setattr(clip_mod.subprocess, "run", fake_run)
+    assert clip_mod.files_on_clipboard() == ["/Users/test/kick.wav"]
+    clip_mod.clear_clipboard()
+    assert len(calls) == 2
+    assert calls[1][0] == "osascript"
+
+
+def test_load_roots_expands_tilde(tmp_path: Path) -> None:
+    config = tmp_path / "roots.json"
+    config.write_text('[{"id": "curated", "label": "Samples", "path": "~/Music/Samples"}]', encoding="utf-8")
+    loaded = load_roots(config)
+    assert len(loaded) == 1
+    assert loaded[0].path == Path("~/Music/Samples").expanduser()
+
+
+def test_find_ffmpeg_falls_back_to_homebrew_on_mac(monkeypatch) -> None:
+    import hoarder.stretch as stretch_mod
+
+    monkeypatch.setattr(stretch_mod.sys, "platform", "darwin")
+    monkeypatch.setattr(stretch_mod.shutil, "which", lambda _name: None)
+    orig_is_file = Path.is_file
+
+    def fake_is_file(self: Path) -> bool:
+        if str(self).replace("\\", "/") == "/opt/homebrew/bin/ffmpeg":
+            return True
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", fake_is_file)
+    assert stretch_mod._find_ffmpeg() == "/opt/homebrew/bin/ffmpeg"
+
+
+def test_file_endpoint_trims_repeat_for_mac_drag(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    sample = root / "Loops" / "loop 120bpm.wav"
+    _wav(sample, seconds=2.0)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+    conn = connect(db)
+    try:
+        sample_id = conn.execute("SELECT id FROM samples").fetchone()["id"]
+    finally:
+        conn.close()
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        res = client.get(f"/api/samples/{sample_id}/file?repeat=1/4&bpm=120")
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("audio/wav")
+        assert "quarter" in res.headers.get("content-disposition", "")
+        import io
+        import wave
+
+        with wave.open(io.BytesIO(res.content), "rb") as wav:
+            duration = wav.getnframes() / wav.getframerate()
+        assert abs(duration - 0.5) < 0.02
+
+
+def test_caf_preview_transcodes_via_browser_wav(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "library"
+    sample = root / "Apple" / "perc.caf"
+    sample.parent.mkdir(parents=True, exist_ok=True)
+    sample.write_bytes(b"caff\x00\x01\x00\x00")
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+    conn = connect(db)
+    try:
+        sample_id = conn.execute("SELECT id FROM samples").fetchone()["id"]
+    finally:
+        conn.close()
+    fake_wav = tmp_path / "out.wav"
+    _wav(fake_wav, seconds=0.1)
+    wav_bytes = fake_wav.read_bytes()
+    monkeypatch.setattr("hoarder.app.browser_wav", lambda _p: wav_bytes)
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        res = client.get(f"/api/samples/{sample_id}/preview")
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("audio/wav")
+        assert res.content == wav_bytes
+
+
 def _row(name: str, pack: str, duration: float | None) -> dict:
     return {
         "path": f"C:\\samples\\{pack}\\{name}",

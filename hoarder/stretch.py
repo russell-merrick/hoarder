@@ -66,8 +66,19 @@ def _cached(path: Path, semitones: int, tempo: float) -> bytes:
     return rendered
 
 
+def _find_ffmpeg() -> str | None:
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    if sys.platform == "darwin":
+        for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
+            if Path(candidate).is_file():
+                return candidate
+    return None
+
+
 def _render(path: Path, semitones: int, tempo: float) -> bytes:
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = _find_ffmpeg()
     if not ffmpeg:
         raise ValueError("ffmpeg is not installed")
     args = [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path)]

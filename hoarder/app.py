@@ -430,15 +430,38 @@ def create_app(
         semitones: int = Query(0, ge=-12, le=12),
         bpm: float | None = Query(None, ge=40, le=250),
         stretch: float = Query(1.0),
+        repeat: str | None = Query(None),
+        meter: int = Query(4, ge=1, le=32),
     ):
         if stretch not in STRETCHES:
             raise HTTPException(400, "stretch must be 0.5, 1, or 2")
+        repeat_val = repeat or None
+        if repeat_val is not None and repeat_val not in REPEATS:
+            raise HTTPException(400, "unknown repeat rate")
         row, path = _load(request, sample_id)
         if path.suffix.lower() in PRESET_EXT:
             return FileResponse(
                 path,
                 media_type="application/octet-stream",
                 filename=path.name,
+                content_disposition_type="inline",
+            )
+        if repeat_val:
+            body = SampleCopy(
+                semitones=semitones,
+                bpm=bpm,
+                stretch=float(stretch),
+                repeat=repeat_val,
+                meter=meter,
+            )
+            try:
+                dest = _export_sample(request, sample_id, body)
+            except ValueError as exc:
+                raise HTTPException(415, str(exc)) from exc
+            return FileResponse(
+                dest,
+                media_type="audio/wav",
+                filename=dest.name,
                 content_disposition_type="inline",
             )
         matched = _matched(path, semitones, bpm, row["bpm"], float(stretch))
@@ -531,7 +554,7 @@ def create_app(
                 headers={"Content-Disposition": 'inline; filename="preview.wav"'},
             )
         ext = audio_path.suffix.lower()
-        if ext in {".aif", ".aiff"}:
+        if ext in {".aif", ".aiff", ".caf"}:
             try:
                 wav = browser_wav(audio_path)
             except ValueError as exc:

@@ -28,7 +28,10 @@ def load_roots(path: Path = ROOTS_FILE) -> tuple[Root, ...]:
     if not path.is_file():
         return ()
     entries = json.loads(path.read_text(encoding="utf-8"))
-    return tuple(Root(str(entry["id"]), str(entry["label"]), Path(entry["path"])) for entry in entries)
+    return tuple(
+        Root(str(entry["id"]), str(entry["label"]), Path(entry["path"]).expanduser())
+        for entry in entries
+    )
 
 AUDIO_EXT = frozenset({
     ".wav",
