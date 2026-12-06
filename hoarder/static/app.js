@@ -11,8 +11,9 @@ const MIME = {
 };
 
 const PAGE = 1000;
-let sortBy = "name";
+let sortBy = "shuffle";
 let sortDir = "asc";
+const sessionSeed = Math.floor(Math.random() * 2147483646) + 1;
 const LEN_MAX = 1000;
 const SEC_HI = 120;
 const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -58,6 +59,7 @@ const ROLE_GROUPS = [
 
 const ROLE_LABEL = Object.fromEntries(ROLE_GROUPS.flat());
 const selectedRoles = new Set();
+const excludedRoles = new Set();
 
 const GENRE_GROUPS = [
   [
@@ -83,6 +85,11 @@ const GENRE_GROUPS = [
 const GENRE_LABEL = Object.fromEntries(GENRE_GROUPS.flat());
 const selectedGenres = new Set();
 let favoritesOnly = false;
+let currentKind = "";
+let cratesList = [];
+let activeCrateId = null;
+let crateItemIds = new Set();
+let crateItems = [];
 let currentStretch = 1;
 let decodeCtx = null;
 
@@ -262,13 +269,42 @@ function paintRole(id) {
   const button = roleChip(id);
   if (!button) return;
   const on = selectedRoles.has(id);
+  const exc = excludedRoles.has(id);
   button.classList.toggle("on", on);
-  button.setAttribute("aria-pressed", on ? "true" : "false");
+  button.classList.toggle("exclude", exc);
+  button.setAttribute("aria-pressed", on || exc ? "true" : "false");
+  const wrap = button.closest(".chip-wrap");
+  if (wrap) {
+    wrap.classList.toggle("excluded", exc);
+    const minus = wrap.querySelector(".chip-minus");
+    if (minus) {
+      minus.classList.toggle("on", exc);
+      minus.setAttribute("aria-pressed", exc ? "true" : "false");
+      minus.title = exc ? `Stop excluding ${ROLE_LABEL[id] || id}` : `Exclude ${ROLE_LABEL[id] || id}`;
+    }
+  }
 }
 
 function toggleRole(id) {
-  if (selectedRoles.has(id)) selectedRoles.delete(id);
-  else selectedRoles.add(id);
+  if (excludedRoles.has(id)) {
+    excludedRoles.delete(id);
+  } else if (selectedRoles.has(id)) {
+    selectedRoles.delete(id);
+  } else {
+    selectedRoles.add(id);
+  }
+  paintRole(id);
+  offset = 0;
+  refreshList();
+}
+
+function toggleExcludeRole(id) {
+  if (excludedRoles.has(id)) {
+    excludedRoles.delete(id);
+  } else {
+    selectedRoles.delete(id);
+    excludedRoles.add(id);
+  }
   paintRole(id);
   offset = 0;
   refreshList();
@@ -312,10 +348,21 @@ function fillMeta(meta, sample) {
     event.stopPropagation();
     openTagEditor(sample, add);
   });
+  const crateBtn = document.createElement("button");
+  crateBtn.type = "button";
+  const inCrate = crateItemIds.has(sample.id);
+  crateBtn.className = "crate-add" + (inCrate ? " in-crate" : "");
+  crateBtn.dataset.crateSample = String(sample.id);
+  crateBtn.textContent = inCrate ? "✓ Crate" : "+ Crate";
+  crateBtn.title = inCrate ? "Remove from active crate" : "Add to active crate";
+  crateBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleCrateItem(sample);
+  });
   const path = document.createElement("span");
   path.className = "meta-path";
   path.textContent = folderText(sample);
-  meta.append(tags, add, path);
+  meta.append(crateBtn, tags, add, path);
 }
 
 function paintTags(tags, sample) {
@@ -444,6 +491,7 @@ function hideMenus() {
   }
   closePicks();
   menuSample = null;
+  menuFolder = null;
 }
 
 function openTagEditor(sample, anchor) {
@@ -482,6 +530,9 @@ function closeTagEditor() {
 function stillMatches(sample) {
   for (const id of selectedRoles) {
     if (!sample.roles.includes(id)) return false;
+  }
+  for (const id of excludedRoles) {
+    if (sample.roles.includes(id)) return false;
   }
   for (const id of selectedGenres) {
     if (!sample.genres.includes(id)) return false;
@@ -560,6 +611,10 @@ function filterParams() {
     .map(([id]) => id)
     .filter((id) => selectedRoles.has(id));
   if (roles.length) query.set("roles", roles.join(","));
+  const exRoles = ROLE_GROUPS.flat()
+    .map(([id]) => id)
+    .filter((id) => excludedRoles.has(id));
+  if (exRoles.length) query.set("exclude_roles", exRoles.join(","));
   const genres = GENRE_GROUPS.flat()
     .map(([id]) => id)
     .filter((id) => selectedGenres.has(id));
@@ -573,6 +628,7 @@ function filterParams() {
   if ($("key-filter").value) query.set("key", $("key-filter").value);
   if ($("hide-dupes").checked) query.set("unique", "1");
   if (favoritesOnly) query.set("favorite", "1");
+  if (currentKind) query.set("kind", currentKind);
   return query;
 }
 
@@ -580,6 +636,7 @@ function params() {
   const query = filterParams();
   query.set("sort", sortBy);
   query.set("direction", sortDir);
+  if (sortBy === "shuffle") query.set("seed", String(sessionSeed));
   query.set("limit", String(PAGE));
   query.set("offset", String(offset));
   return query;
@@ -787,6 +844,21 @@ function renderRoles() {
     const wrap = document.createElement("div");
     wrap.className = "sounds-group";
     for (const [id, label] of group) {
+      const holder = document.createElement("span");
+      holder.className = "chip-wrap";
+
+      const minus = document.createElement("button");
+      minus.type = "button";
+      minus.className = "chip-minus";
+      minus.textContent = "−";
+      minus.title = `Exclude ${label}`;
+      minus.setAttribute("aria-label", `Exclude ${label}`);
+      minus.setAttribute("aria-pressed", "false");
+      minus.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleExcludeRole(id);
+      });
+
       const button = document.createElement("button");
       button.type = "button";
       button.className = "chip";
@@ -794,7 +866,9 @@ function renderRoles() {
       button.textContent = label;
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => toggleRole(id));
-      wrap.append(button);
+
+      holder.append(minus, button);
+      wrap.append(holder);
     }
     box.append(wrap);
   }
@@ -884,6 +958,14 @@ async function refreshStatus() {
       : "";
   $("scan-note").classList.toggle("warn", !scanning && offline.length > 0);
   $("rescan").disabled = scanning;
+  const catalogBtn = $("catalog-btn");
+  if (catalogBtn) {
+    const excludedCount = Number(body.excluded_folders) || 0;
+    catalogBtn.classList.toggle("has-excluded", excludedCount > 0);
+    catalogBtn.title = excludedCount > 0
+      ? `Hoard (${excludedCount} folder${excludedCount === 1 ? "" : "s"} excluded)`
+      : "Hoard";
+  }
   syncResultsBar();
 }
 
@@ -1041,6 +1123,12 @@ function renderHit(sample) {
   const name = document.createElement("div");
   name.className = "name";
   name.textContent = sample.name;
+  if (sample.is_preset) {
+    const badge = document.createElement("span");
+    badge.className = "preset-badge";
+    badge.textContent = "VST";
+    name.append(badge);
+  }
   const meta = document.createElement("div");
   meta.className = "meta";
   fillMeta(meta, sample);
@@ -1075,10 +1163,11 @@ function renderHit(sample) {
   return li;
 }
 
+const isMac = /Mac|Macintosh/i.test(navigator.userAgent);
 let menuSample = null;
+let menuFolder = null;
 
-function openFileMenu(sample, x, y) {
-  menuSample = sample;
+function positionFileMenu(x, y) {
   const menu = $("file-menu");
   menu.hidden = false;
   menu.style.left = `${x}px`;
@@ -1088,13 +1177,47 @@ function openFileMenu(sample, x, y) {
   if (rect.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, y - rect.height)}px`;
 }
 
+function openFileMenu(sample, x, y) {
+  menuSample = sample;
+  menuFolder = null;
+  $("open-explorer").textContent = isMac ? "Show in Finder" : "Open in Explorer";
+  $("copy-modified").hidden = false;
+  const crateMenu = $("menu-crate");
+  if (crateMenu) {
+    crateMenu.hidden = false;
+    crateMenu.textContent = crateItemIds.has(sample.id) ? "Remove from crate" : "Add to crate";
+  }
+  positionFileMenu(x, y);
+}
+
+function openFolderMenu(rootId, folder, x, y) {
+  menuSample = null;
+  menuFolder = { root: rootId, folder: folder || "" };
+  $("open-explorer").textContent = isMac ? "Open in Finder" : "Open in Explorer";
+  $("copy-modified").hidden = true;
+  positionFileMenu(x, y);
+}
+
 function closeFileMenu() {
   menuSample = null;
+  menuFolder = null;
   $("file-menu").hidden = true;
 }
 
 function reveal(sample) {
   fetch(`/api/samples/${sample.id}/reveal`, { method: "POST" }).then((response) => {
+    if (!response.ok) $("now-path").textContent = "Couldn't open the folder.";
+  }).catch(() => {
+    $("now-path").textContent = "Couldn't open the folder.";
+  });
+}
+
+function revealFolder(rootId, folder) {
+  fetch("/api/catalog/reveal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ root: rootId, folder: folder || "" }),
+  }).then((response) => {
     if (!response.ok) $("now-path").textContent = "Couldn't open the folder.";
   }).catch(() => {
     $("now-path").textContent = "Couldn't open the folder.";
@@ -1163,26 +1286,44 @@ function dragFile(sample) {
 }
 
 const nativeDrag = /Windows/.test(navigator.userAgent);
+let dragInFlight = false;
 
 function bindDrag(el, getSample) {
   let start = null;
+  const clearStart = () => {
+    start = null;
+  };
   el.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !nativeDrag) return;
+    if (event.button !== 0 || !nativeDrag || dragInFlight) return;
     if (event.target.closest("button")) return;
     const sample = getSample();
     if (!sample) return;
     start = { x: event.clientX, y: event.clientY, id: sample.id, pointer: event.pointerId, sent: false };
+    window.addEventListener("pointerup", clearStart, { once: true });
+    window.addEventListener("pointercancel", clearStart, { once: true });
+    window.addEventListener("blur", clearStart, { once: true });
   });
   el.addEventListener("pointermove", (event) => {
-    if (!start || start.sent || start.pointer !== event.pointerId) return;
+    if (!start || start.sent || dragInFlight || start.pointer !== event.pointerId) return;
+    if ((event.buttons & 1) === 0) {
+      start = null;
+      return;
+    }
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (dx * dx + dy * dy < 16) return;
     start.sent = true;
+    dragInFlight = true;
     el.dataset.dragged = "1";
     if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+    const sel = window.getSelection();
+    if (sel) sel.removeAllRanges();
     const sample = getSample();
-    if (!sample) return;
+    if (!sample) {
+      dragInFlight = false;
+      start = null;
+      return;
+    }
     $("now-path").textContent = "Hold the drag until the sample is ready…";
     fetch(`/api/samples/${sample.id}/drag`, {
       method: "POST",
@@ -1196,13 +1337,16 @@ function bindDrag(el, getSample) {
       $("now-path").textContent = result.body.effect ? "Dropped the sample." : "Drag cancelled.";
     }).catch(() => {
       $("now-path").textContent = "Couldn't drag the sample.";
+    }).finally(() => {
+      dragInFlight = false;
+      start = null;
+      setTimeout(() => {
+        delete el.dataset.dragged;
+      }, 100);
     });
   });
-  const end = () => {
-    start = null;
-  };
-  el.addEventListener("pointerup", end);
-  el.addEventListener("pointercancel", end);
+  el.addEventListener("pointerup", clearStart);
+  el.addEventListener("pointercancel", clearStart);
   el.addEventListener("dragstart", (event) => {
     if (nativeDrag) {
       event.preventDefault();
@@ -1234,6 +1378,12 @@ function showCurrent(sample) {
     row.classList.toggle("on", on);
     const button = row.querySelector(".hit-play");
     if (button) button.textContent = on && isPlaying() ? "■" : "▶";
+  }
+  for (const row of document.querySelectorAll("#catalog-files .catalog-entry.sample")) {
+    const on = Boolean(sample && row.dataset.id === String(sample.id));
+    row.classList.toggle("playing", on && isPlaying());
+    const icon = row.querySelector(".catalog-entry-icon");
+    if (icon) icon.textContent = on && isPlaying() ? "■" : "▶";
   }
 }
 
@@ -1746,6 +1896,53 @@ function bind() {
     refreshList();
   });
 
+  $("kind-filter").addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-kind]");
+    if (!btn) return;
+    currentKind = btn.dataset.kind || "";
+    for (const el of $("kind-filter").querySelectorAll("button[data-kind]")) {
+      const on = (el.dataset.kind || "") === currentKind;
+      el.classList.toggle("on", on);
+      el.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    offset = 0;
+    refreshList();
+  });
+
+  $("crate-btn").addEventListener("click", () => openCrateModal());
+  $("menu-crate").addEventListener("click", () => {
+    const sample = menuSample;
+    closeFileMenu();
+    if (sample) toggleCrateItem(sample);
+  });
+  $("crate-close").addEventListener("click", () => { $("crate-modal").hidden = true; });
+  $("crate-modal").addEventListener("click", (event) => {
+    if (event.target === $("crate-modal")) $("crate-modal").hidden = true;
+  });
+  $("crate-select").addEventListener("change", async () => {
+    activeCrateId = Number($("crate-select").value) || null;
+    await loadActiveCrateItems();
+    renderCrateModal();
+  });
+  $("crate-create").addEventListener("click", () => createNewCrate());
+  $("crate-new-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      createNewCrate();
+    }
+  });
+  $("crate-delete").addEventListener("click", () => deleteActiveCrate());
+  $("crate-copy-cmd").addEventListener("click", async () => {
+    const cmd = $("crate-cmd").textContent || "";
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      $("crate-copy-cmd").textContent = "Copied!";
+      setTimeout(() => { $("crate-copy-cmd").textContent = "Copy abl command"; }, 1200);
+    } catch (_err) {}
+  });
+  loadCrates();
+
   $("stretch").addEventListener("click", (event) => {
     const btn = event.target.closest("button[data-stretch]");
     if (!btn) return;
@@ -1895,8 +2092,10 @@ function bind() {
   $("open-explorer").addEventListener("click", (event) => {
     event.stopPropagation();
     const sample = menuSample;
+    const folder = menuFolder;
     closeFileMenu();
     if (sample) reveal(sample);
+    else if (folder) revealFolder(folder.root, folder.folder);
   });
   $("copy-modified").addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1959,11 +2158,45 @@ function bind() {
     }).observe(wave.parentElement);
   }
 
+  $("catalog-btn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    closePopups();
+    openCatalog();
+  });
+  $("catalog-close").addEventListener("click", closeCatalog);
+  $("catalog-modal").addEventListener("click", (event) => {
+    if (event.target === $("catalog-modal")) closeCatalog();
+    else closeFileMenu();
+  });
+  $("catalog-modal").querySelector(".catalog-dialog").addEventListener("contextmenu", (event) => {
+    if (event.target.closest("input, textarea")) return;
+    if (!catalogSelected) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openFolderMenu(catalogSelected.root, catalogSelected.folder, event.clientX, event.clientY);
+  });
+  $("catalog-tree").addEventListener("scroll", closeFileMenu);
+  $("catalog-files").addEventListener("scroll", closeFileMenu);
+  $("catalog-filter").addEventListener("input", () => {
+    catalogFilterText = $("catalog-filter").value.trim();
+    clearTimeout(catalogFilterTimer);
+    catalogFilterTimer = setTimeout(() => {
+      loadCatalogTree();
+    }, 180);
+  });
+
   document.addEventListener("keydown", (event) => {
     if (!$("support").hidden) {
       if (event.key === "Escape") {
         event.preventDefault();
         closeSupport();
+      }
+      return;
+    }
+    if (!$("catalog-modal").hidden) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeCatalog();
       }
       return;
     }
@@ -2094,4 +2327,462 @@ function noteUse(ms, shown) {
   supportShown = new Set(shown || []);
   rememberUse();
   maybeSupport();
+}
+
+let catalogData = null;
+let catalogExpanded = new Set();
+let catalogSelected = null;
+let catalogFilterText = "";
+let catalogFilterTimer = 0;
+let catalogTreeToken = 0;
+let catalogSamplesToken = 0;
+
+function catalogKey(rootId, folder) {
+  return `${rootId}\0${folder || ""}`;
+}
+
+function findCatalogNode(roots, rootId, folder) {
+  for (const root of roots || []) {
+    if (root.root !== rootId) continue;
+    if (!folder) return root;
+    const stack = [...(root.children || [])];
+    while (stack.length) {
+      const node = stack.pop();
+      if (node.folder === folder) return node;
+      if (node.children && node.children.length) stack.push(...node.children);
+    }
+  }
+  return null;
+}
+
+function expandAncestors(rootId, folder) {
+  catalogExpanded.add(catalogKey(rootId, ""));
+  if (!folder) return;
+  const parts = folder.split("/");
+  for (let i = 1; i < parts.length; i++) {
+    catalogExpanded.add(catalogKey(rootId, parts.slice(0, i).join("/")));
+  }
+}
+
+async function openCatalog() {
+  $("catalog-modal").hidden = false;
+  await loadCatalogTree();
+}
+
+function closeCatalog() {
+  closeFileMenu();
+  $("catalog-modal").hidden = true;
+}
+
+async function loadCatalogTree() {
+  const token = ++catalogTreeToken;
+  const query = catalogFilterText ? `?${new URLSearchParams({ q: catalogFilterText })}` : "";
+  let response;
+  try {
+    response = await fetch(`/api/catalog/tree${query}`);
+  } catch (_) {
+    if (token !== catalogTreeToken) return;
+    $("catalog-summary").textContent = "Couldn't load hoard";
+    return;
+  }
+  if (token !== catalogTreeToken) return;
+  if (!response.ok) {
+    $("catalog-summary").textContent = response.status === 404
+      ? "Couldn't load hoard — restart Hoarder server"
+      : "Couldn't load hoard";
+    return;
+  }
+  catalogData = await response.json();
+  if (token !== catalogTreeToken) return;
+  paintCatalogSummary();
+  let selectedNode = catalogSelected
+    ? findCatalogNode(catalogData.roots, catalogSelected.root, catalogSelected.folder)
+    : null;
+  if (!selectedNode && catalogData.roots && catalogData.roots.length) {
+    selectedNode = catalogData.roots[0];
+    catalogSelected = { root: selectedNode.root, folder: selectedNode.folder };
+  }
+  renderCatalogTree();
+  if (selectedNode) {
+    await renderCatalogFiles(selectedNode);
+  } else {
+    $("catalog-crumb").textContent = catalogFilterText ? "No matches" : "No folders in hoard";
+    $("catalog-dir-count").textContent = "";
+    $("catalog-files").replaceChildren();
+  }
+}
+
+function paintCatalogSummary() {
+  if (!catalogData) return;
+  const inc = (catalogData.included_samples || 0).toLocaleString();
+  const exc = (catalogData.excluded_samples || 0).toLocaleString();
+  $("catalog-summary").textContent = catalogData.excluded_samples > 0
+    ? `${inc} included · ${exc} excluded`
+    : `${inc} samples · all folders included`;
+}
+
+function renderCatalogTree() {
+  const list = $("catalog-tree");
+  list.replaceChildren();
+  if (!catalogData || !catalogData.roots || !catalogData.roots.length) {
+    const empty = document.createElement("li");
+    empty.className = "catalog-empty";
+    empty.textContent = catalogFilterText ? "No folders or files match that filter." : "No folders indexed yet.";
+    list.append(empty);
+    return;
+  }
+  const filtering = Boolean(catalogFilterText);
+  const appendNode = (node, depth) => {
+    const key = catalogKey(node.root, node.folder);
+    const hasChildren = Boolean(node.children && node.children.length);
+    const isExpanded = filtering || catalogExpanded.has(key);
+    const isSelected = Boolean(
+      catalogSelected && catalogSelected.root === node.root && catalogSelected.folder === node.folder
+    );
+
+    const li = document.createElement("li");
+    li.setAttribute("role", "treeitem");
+    li.setAttribute("aria-expanded", hasChildren ? String(isExpanded) : "false");
+
+    const row = document.createElement("div");
+    row.className = "tree-row" + (node.excluded ? " excluded" : "") + (isSelected ? " selected" : "");
+    row.style.paddingLeft = `${8 + depth * 16}px`;
+
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "tree-toggle" + (hasChildren ? "" : " leaf");
+    toggleBtn.textContent = isExpanded ? "▾" : "▸";
+    toggleBtn.setAttribute("aria-label", isExpanded ? "Collapse" : "Expand");
+    toggleBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (catalogExpanded.has(key)) catalogExpanded.delete(key);
+      else catalogExpanded.add(key);
+      renderCatalogTree();
+    });
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "tree-check";
+    check.checked = !node.excluded;
+    check.indeterminate = Boolean(node.partial);
+    check.title = node.excluded ? "Include folder in Hoard" : "Exclude folder from Hoard";
+    check.addEventListener("click", (event) => event.stopPropagation());
+    check.addEventListener("change", () => {
+      toggleFolderExclude(node.root, node.folder, !check.checked);
+    });
+
+    const name = document.createElement("span");
+    name.className = "tree-name";
+    name.textContent = node.name;
+    name.title = node.folder ? `${node.root}: ${node.folder}` : (node.path || node.name);
+
+    const count = document.createElement("span");
+    count.className = "tree-count";
+    count.textContent = node.count.toLocaleString();
+
+    row.append(toggleBtn, check, name, count);
+    row.addEventListener("click", () => {
+      catalogSelected = { root: node.root, folder: node.folder };
+      renderCatalogTree();
+      renderCatalogFiles(node);
+    });
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openFolderMenu(node.root, node.folder, event.clientX, event.clientY);
+    });
+    li.append(row);
+    list.append(li);
+
+    if (hasChildren && isExpanded) {
+      for (const child of node.children) appendNode(child, depth + 1);
+    }
+  };
+  for (const root of catalogData.roots) appendNode(root, 0);
+  if (!list.children.length) {
+    const empty = document.createElement("li");
+    empty.className = "catalog-empty";
+    empty.textContent = "No folders match that filter.";
+    list.append(empty);
+  }
+}
+
+async function toggleFolderExclude(rootId, folder, excluded) {
+  const response = await fetch("/api/catalog/exclude", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ root: rootId, folder: folder || "", excluded: Boolean(excluded) }),
+  });
+  if (!response.ok) return;
+  await loadCatalogTree(false);
+  offset = 0;
+  refreshStatus();
+  refreshList();
+}
+
+async function renderCatalogFiles(node) {
+  const token = ++catalogSamplesToken;
+  const rootNode = (catalogData && catalogData.roots || []).find((r) => r.root === node.root);
+  const rootLabel = rootNode ? rootNode.name : node.root;
+  $("catalog-crumb").textContent = node.folder ? `${rootLabel} / ${node.folder.replace(/\//g, " / ")}` : rootLabel;
+  $("catalog-dir-count").textContent = `${node.count.toLocaleString()} sample${node.count === 1 ? "" : "s"}${node.excluded ? " · excluded" : ""}`;
+
+  const list = $("catalog-files");
+  list.replaceChildren();
+
+  for (const child of node.children || []) {
+    const li = document.createElement("li");
+    li.className = "catalog-entry folder" + (child.excluded ? " excluded" : "");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "tree-check";
+    check.checked = !child.excluded;
+    check.indeterminate = Boolean(child.partial);
+    check.title = child.excluded ? "Include folder in Hoard" : "Exclude folder from Hoard";
+    check.addEventListener("click", (event) => event.stopPropagation());
+    check.addEventListener("change", () => {
+      toggleFolderExclude(child.root, child.folder, !check.checked);
+    });
+    const icon = document.createElement("span");
+    icon.className = "catalog-entry-icon";
+    icon.textContent = "▸";
+    const name = document.createElement("span");
+    name.className = "catalog-entry-name";
+    name.textContent = child.name;
+    const meta = document.createElement("span");
+    meta.className = "catalog-entry-meta";
+    meta.textContent = `${child.count.toLocaleString()} files`;
+    li.append(check, icon, name, meta);
+    li.addEventListener("click", () => {
+      expandAncestors(child.root, child.folder);
+      catalogExpanded.add(catalogKey(node.root, node.folder));
+      catalogSelected = { root: child.root, folder: child.folder };
+      renderCatalogTree();
+      renderCatalogFiles(child);
+    });
+    li.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openFolderMenu(child.root, child.folder, event.clientX, event.clientY);
+    });
+    list.append(li);
+  }
+
+  if (node.direct_count > 0) {
+    const params = { root: node.root, folder: node.folder || "" };
+    if (catalogFilterText) params.q = catalogFilterText;
+    const query = new URLSearchParams(params);
+    const response = await fetch(`/api/catalog/samples?${query}`);
+    if (token !== catalogSamplesToken || !response.ok) return;
+    const body = await response.json();
+    if (token !== catalogSamplesToken) return;
+    for (const sample of body.items || []) {
+      const li = document.createElement("li");
+      const playing = Boolean(current && current.id === sample.id && isPlaying());
+      li.className = "catalog-entry sample" + (node.excluded ? " excluded" : "") + (playing ? " playing" : "");
+      li.dataset.id = String(sample.id);
+      li.title = sample.path || "";
+      const icon = document.createElement("span");
+      icon.className = "catalog-entry-icon";
+      icon.textContent = playing ? "■" : "▶";
+      const name = document.createElement("span");
+      name.className = "catalog-entry-name";
+      name.textContent = sample.name;
+      const meta = document.createElement("span");
+      meta.className = "catalog-entry-meta";
+      const bits = [];
+      if (sample.bpm) bits.push(`${Math.round(sample.bpm)} BPM`);
+      if (sample.key) bits.push(sample.key);
+      bits.push(fmtDur(sample.duration));
+      meta.textContent = bits.join(" · ");
+      li.append(icon, name, meta);
+      li.addEventListener("click", () => toggle(sample));
+      li.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openFileMenu(sample, event.clientX, event.clientY);
+      });
+      list.append(li);
+    }
+  }
+
+  if (!list.children.length) {
+    const empty = document.createElement("li");
+    empty.className = "catalog-empty";
+    empty.textContent = "This folder has no samples.";
+    list.append(empty);
+  }
+}
+
+
+/* ── Crates (enABLEr palettes) ─────────────────────────────────────────── */
+
+function paintCrateButtons() {
+  $("crate-count").textContent = String(crateItemIds.size);
+  for (const btn of document.querySelectorAll("button.crate-add[data-crate-sample]")) {
+    const id = Number(btn.dataset.crateSample);
+    const inCrate = crateItemIds.has(id);
+    btn.classList.toggle("in-crate", inCrate);
+    btn.textContent = inCrate ? "✓ Crate" : "+ Crate";
+    btn.title = inCrate ? "Remove from active crate" : "Add to active crate";
+  }
+}
+
+async function loadCrates() {
+  try {
+    const res = await fetch("/api/crates");
+    if (!res.ok) return;
+    const body = await res.json();
+    cratesList = Array.isArray(body.crates) ? body.crates : [];
+    if (!cratesList.length) {
+      activeCrateId = null;
+      crateItems = [];
+      crateItemIds = new Set();
+      paintCrateButtons();
+      return;
+    }
+    if (!activeCrateId || !cratesList.some((c) => c.id === activeCrateId)) {
+      activeCrateId = cratesList[0].id;
+    }
+    await loadActiveCrateItems();
+  } catch (_err) {}
+}
+
+async function loadActiveCrateItems() {
+  if (!activeCrateId) {
+    crateItems = [];
+    crateItemIds = new Set();
+    paintCrateButtons();
+    return;
+  }
+  const res = await fetch(`/api/crates/${activeCrateId}/items`);
+  if (!res.ok) return;
+  const body = await res.json();
+  crateItems = Array.isArray(body.items) ? body.items : [];
+  crateItemIds = new Set(crateItems.map((i) => i.id));
+  paintCrateButtons();
+}
+
+async function ensureActiveCrate() {
+  if (activeCrateId) return activeCrateId;
+  const res = await fetch("/api/crates", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Active Crate" }),
+  });
+  if (!res.ok) return null;
+  const created = await res.json();
+  activeCrateId = created.id;
+  await loadCrates();
+  return activeCrateId;
+}
+
+async function toggleCrateItem(sample) {
+  const crateId = await ensureActiveCrate();
+  if (!crateId) return;
+  const inCrate = crateItemIds.has(sample.id);
+  if (inCrate) {
+    await fetch(`/api/crates/${crateId}/items/${sample.id}`, { method: "DELETE" });
+  } else {
+    await fetch(`/api/crates/${crateId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sample_id: sample.id }),
+    });
+  }
+  await loadActiveCrateItems();
+  if (!$("crate-modal").hidden) renderCrateModal();
+}
+
+async function openCrateModal() {
+  await loadCrates();
+  renderCrateModal();
+  $("crate-modal").hidden = false;
+}
+
+function renderCrateModal() {
+  const sel = $("crate-select");
+  sel.replaceChildren();
+  for (const c of cratesList) {
+    const opt = document.createElement("option");
+    opt.value = String(c.id);
+    opt.textContent = `${c.name} (${c.id === activeCrateId ? crateItems.length : c.count})`;
+    opt.selected = c.id === activeCrateId;
+    sel.append(opt);
+  }
+  const active = cratesList.find((c) => c.id === activeCrateId) || null;
+  $("crate-delete").disabled = !active;
+  $("crate-cmd").textContent = active
+    ? `abl palette build "${active.name}" --key "F minor" --ideas 4`
+    : "Create a crate and click + Crate on samples or VST presets";
+
+  const list = $("crate-items");
+  list.replaceChildren();
+  if (!crateItems.length) {
+    const empty = document.createElement("li");
+    empty.className = "catalog-empty";
+    empty.textContent = active
+      ? "Crate is empty. Click + Crate on any sample or VST preset row."
+      : "No crates yet. Enter a name above and click New.";
+    list.append(empty);
+    return;
+  }
+  for (const item of crateItems) {
+    const li = document.createElement("li");
+    li.className = "crate-row";
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "hit-play";
+    playBtn.textContent = "▶";
+    playBtn.addEventListener("click", () => toggle(item));
+    const name = document.createElement("span");
+    name.className = "crate-row-name";
+    name.textContent = item.name;
+    if (item.is_preset) {
+      const badge = document.createElement("span");
+      badge.className = "preset-badge";
+      badge.textContent = "VST";
+      name.append(badge);
+    }
+    const meta = document.createElement("span");
+    meta.className = "crate-row-meta";
+    meta.textContent = (item.roles || []).join(", ") || (item.is_preset ? "preset" : "sample");
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "btn ghost";
+    rm.textContent = "×";
+    rm.title = "Remove from crate";
+    rm.addEventListener("click", async () => {
+      await fetch(`/api/crates/${activeCrateId}/items/${item.id}`, { method: "DELETE" });
+      await loadActiveCrateItems();
+      renderCrateModal();
+    });
+    li.append(playBtn, name, meta, rm);
+    list.append(li);
+  }
+}
+
+async function createNewCrate() {
+  const input = $("crate-new-name");
+  const name = input.value.trim();
+  if (!name) return;
+  const res = await fetch("/api/crates", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) return;
+  const created = await res.json();
+  input.value = "";
+  activeCrateId = created.id;
+  await loadCrates();
+  renderCrateModal();
+}
+
+async function deleteActiveCrate() {
+  if (!activeCrateId) return;
+  await fetch(`/api/crates/${activeCrateId}`, { method: "DELETE" });
+  activeCrateId = null;
+  await loadCrates();
+  renderCrateModal();
 }

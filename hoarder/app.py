@@ -18,16 +18,26 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from hoarder.clipboard import copy_file
-from hoarder.dragdrop import drag_file
 from hoarder.db import (
+    EXCLUDED_CLAUSE,
+    add_to_crate,
     backfill_roles,
+    catalog_folder_samples,
+    catalog_tree,
     connect,
     counts_by_root,
+    create_crate,
+    delete_crate,
+    get_crate_items,
     get_sample,
     init_db,
+    list_crates,
+    normalize_folder,
     query_samples,
     random_sample,
+    remove_from_crate,
     row_dict,
+    set_folder_excluded,
     set_sample_favorite,
     set_sample_tags,
     visible_ids,
@@ -41,7 +51,7 @@ from hoarder.roles import ROLE_ORDER
 from hoarder.roles import ROLE_SET
 from hoarder.roles import decode as decode_roles
 from hoarder.stretch import browser_wav, match_sample
-from hoarder.roots import Root, is_under_root, load_roots
+from hoarder.roots import PRESET_EXT, Root, is_under_root, load_roots, preview_path_for
 from hoarder.scan import start_scan, state
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -56,8 +66,19 @@ def reveal_command(path: Path) -> str | list[str]:
     return f'explorer.exe /select,"{path}"'
 
 
+def reveal_folder_command(path: Path) -> str | list[str]:
+    """Command that opens this folder in the system file manager."""
+    if sys.platform == "darwin":
+        return ["open", str(path)]
+    return f'explorer.exe "{path}"'
+
+
 def reveal_file(path: Path) -> None:
     subprocess.Popen(reveal_command(path))
+
+
+def reveal_folder(path: Path) -> None:
+    subprocess.Popen(reveal_folder_command(path))
 
 
 MIME = {
@@ -121,7 +142,10 @@ def create_app(
         conn = connect(database)
         try:
             by_root = counts_by_root(conn)
-            active = conn.execute("SELECT COUNT(*) AS n FROM samples WHERE dupe = 0").fetchone()["n"]
+            active = conn.execute(
+                f"SELECT COUNT(*) AS n FROM samples WHERE dupe = 0 AND {EXCLUDED_CLAUSE}"
+            ).fetchone()["n"]
+            excluded_count = conn.execute("SELECT COUNT(*) AS n FROM excluded_folders").fetchone()["n"]
         finally:
             conn.close()
         return {
@@ -133,6 +157,7 @@ def create_app(
             "offline": offline,
             "samples": sum(by_root.values()),
             "active": active,
+            "excluded_folders": excluded_count,
             "by_root": by_root,
             "roots": [
                 {
@@ -152,6 +177,46 @@ def create_app(
             raise HTTPException(409, "scan already running")
         return {"scanning": True}
 
+    @app.get("/api/catalog/tree")
+    def api_catalog_tree(q: str = "") -> dict:
+        conn = connect(database)
+        try:
+            return catalog_tree(conn, library_roots, q=q)
+        finally:
+            conn.close()
+
+    @app.get("/api/catalog/samples")
+    def api_catalog_samples(
+        root: str,
+        folder: str = "",
+        q: str = "",
+        limit: int = Query(1000, ge=1, le=5000),
+    ) -> dict:
+        conn = connect(database)
+        try:
+            total, rows = catalog_folder_samples(conn, root, folder, q=q, limit=limit)
+        finally:
+            conn.close()
+        return {
+            "total": total,
+            "items": [_public_sample(row_dict(row)) for row in rows],
+        }
+
+    @app.post("/api/catalog/exclude")
+    def api_catalog_exclude(body: FolderExclude) -> dict:
+        conn = connect(database)
+        try:
+            excluded = set_folder_excluded(conn, body.root, body.folder, body.excluded)
+        finally:
+            conn.close()
+        return {"ok": True, "excluded": excluded}
+
+    @app.post("/api/catalog/reveal")
+    def api_catalog_reveal(request: Request, body: FolderReveal) -> dict:
+        target = _resolve_folder(request, body.root, body.folder)
+        reveal_folder(target)
+        return {"ok": True}
+
     @app.get("/api/samples")
     def samples(
         q: str = "",
@@ -159,6 +224,7 @@ def create_app(
         pack: str = "",
         kind: str = "",
         roles: str = "",
+        exclude_roles: str = "",
         genres: str = "",
         exclude_genres: str = "",
         unique: bool = False,
@@ -170,6 +236,7 @@ def create_app(
         key: str = "",
         sort: str = "name",
         direction: str = "asc",
+        seed: int | None = None,
         limit: int = Query(80, ge=1, le=1000),
         offset: int = Query(0, ge=0),
     ) -> dict:
@@ -199,12 +266,14 @@ def create_app(
                 max_bpm=max_bpm,
                 key=key,
                 roles=roles,
+                exclude_roles=exclude_roles,
                 genres=genres,
                 exclude_genres=exclude_genres,
                 unique_names=unique,
                 favorites_only=favorite,
                 sort=sort,
                 direction=direction,
+                seed=seed,
                 limit=limit,
                 offset=offset,
             )
@@ -227,6 +296,7 @@ def create_app(
         pack: str = "",
         kind: str = "",
         roles: str = "",
+        exclude_roles: str = "",
         genres: str = "",
         exclude_genres: str = "",
         unique: bool = False,
@@ -262,6 +332,7 @@ def create_app(
                 max_bpm=max_bpm,
                 key=key,
                 roles=roles,
+                exclude_roles=exclude_roles,
                 genres=genres,
                 exclude_genres=exclude_genres,
                 unique_names=unique,
@@ -325,10 +396,11 @@ def create_app(
         if not snap["connected"] or not snap["armed"]:
             raise HTTPException(409, "link is off")
         row, path = _load(request, body.id)
+        audio_path = _audio_source(path)
         try:
             message = await asyncio.to_thread(
                 compose_preview,
-                path,
+                audio_path,
                 semitones=body.semitones,
                 project_bpm=body.bpm,
                 sample_bpm=row["bpm"],
@@ -362,6 +434,13 @@ def create_app(
         if stretch not in STRETCHES:
             raise HTTPException(400, "stretch must be 0.5, 1, or 2")
         row, path = _load(request, sample_id)
+        if path.suffix.lower() in PRESET_EXT:
+            return FileResponse(
+                path,
+                media_type="application/octet-stream",
+                filename=path.name,
+                content_disposition_type="inline",
+            )
         matched = _matched(path, semitones, bpm, row["bpm"], float(stretch))
         if matched is None:
             return FileResponse(
@@ -416,7 +495,7 @@ def create_app(
         try:
             await asyncio.to_thread(copy_file, dest)
         except OSError as exc:
-            code = 501 if sys.platform != "win32" else 500
+            code = 501 if sys.platform not in {"win32", "darwin"} else 500
             raise HTTPException(code, "couldn't put the file on the clipboard") from exc
         return {"ok": True, "path": str(dest), "name": dest.name}
 
@@ -443,17 +522,18 @@ def create_app(
         if stretch not in STRETCHES:
             raise HTTPException(400, "stretch must be 0.5, 1, or 2")
         row, path = _load(request, sample_id)
-        matched = _matched(path, semitones, bpm, row["bpm"], float(stretch))
+        audio_path = _audio_source(path)
+        matched = _matched(audio_path, semitones, bpm, row["bpm"], float(stretch))
         if matched is not None:
             return Response(
                 content=matched,
                 media_type="audio/wav",
                 headers={"Content-Disposition": 'inline; filename="preview.wav"'},
             )
-        ext = path.suffix.lower()
+        ext = audio_path.suffix.lower()
         if ext in {".aif", ".aiff"}:
             try:
-                wav = browser_wav(path)
+                wav = browser_wav(audio_path)
             except ValueError as exc:
                 raise HTTPException(415, str(exc)) from exc
             return Response(
@@ -462,11 +542,71 @@ def create_app(
                 headers={"Content-Disposition": 'inline; filename="preview.wav"'},
             )
         return FileResponse(
-            path,
+            audio_path,
             media_type=MIME.get(ext, "application/octet-stream"),
-            filename=path.name,
+            filename=audio_path.name,
             content_disposition_type="inline",
         )
+
+    @app.get("/api/crates")
+    def api_crates_list() -> dict:
+        conn = connect(database)
+        try:
+            return {"crates": list_crates(conn)}
+        finally:
+            conn.close()
+
+    @app.post("/api/crates")
+    def api_crates_create(body: CrateCreate) -> dict:
+        conn = connect(database)
+        try:
+            return create_crate(conn, body.name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        finally:
+            conn.close()
+
+    @app.delete("/api/crates/{crate_id}")
+    def api_crates_delete(crate_id: int) -> dict:
+        conn = connect(database)
+        try:
+            ok = delete_crate(conn, crate_id)
+        finally:
+            conn.close()
+        if not ok:
+            raise HTTPException(404, "crate not found")
+        return {"ok": True}
+
+    @app.get("/api/crates/{crate_id}/items")
+    def api_crate_items(crate_id: int) -> dict:
+        conn = connect(database)
+        try:
+            rows = get_crate_items(conn, crate_id)
+        finally:
+            conn.close()
+        return {"items": [_public_sample(row_dict(row)) for row in rows]}
+
+    @app.post("/api/crates/{crate_id}/items")
+    def api_crate_add(crate_id: int, body: CrateItemAdd) -> dict:
+        conn = connect(database)
+        try:
+            ok = add_to_crate(conn, crate_id, body.sample_id)
+        finally:
+            conn.close()
+        if not ok:
+            raise HTTPException(404, "crate or sample not found")
+        return {"ok": True}
+
+    @app.delete("/api/crates/{crate_id}/items/{sample_id}")
+    def api_crate_remove(crate_id: int, sample_id: int) -> dict:
+        conn = connect(database)
+        try:
+            ok = remove_from_crate(conn, crate_id, sample_id)
+        finally:
+            conn.close()
+        if not ok:
+            raise HTTPException(404, "item not in crate")
+        return {"ok": True}
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
@@ -566,6 +706,8 @@ def _export_sample(request: Request, sample_id: int, body: SampleCopy) -> Path:
     if repeat is not None and repeat not in REPEATS:
         raise HTTPException(400, "unknown repeat rate")
     row, source = _load(request, sample_id)
+    if source.suffix.lower() in PRESET_EXT:
+        return source
     message = compose_preview(
         source,
         semitones=body.semitones,
@@ -585,6 +727,8 @@ def _export_sample(request: Request, sample_id: int, body: SampleCopy) -> Path:
 
 
 def _drag_sample(request: Request, sample_id: int, body: SampleCopy) -> tuple[Path, int]:
+    from hoarder.dragdrop import drag_file
+
     dest = _export_sample(request, sample_id, body)
     return dest, drag_file(dest)
 
@@ -597,7 +741,23 @@ def _place_copy(rendered: Path, source: Path, name: str) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     dest = directory / name
     if dest.resolve() != rendered.resolve():
-        dest.write_bytes(rendered.read_bytes())
+        data = rendered.read_bytes()
+        try:
+            if not dest.is_file() or dest.read_bytes() != data:
+                dest.write_bytes(data)
+        except PermissionError:
+            # Ableton may still hold a lock on a previously dropped temp file.
+            stem = Path(name).stem
+            suffix = Path(name).suffix
+            for index in range(2, 100):
+                candidate = directory / f"{stem} ({index}){suffix}"
+                try:
+                    if not candidate.is_file() or candidate.read_bytes() != data:
+                        candidate.write_bytes(data)
+                    return candidate
+                except PermissionError:
+                    continue
+            return rendered
     return dest
 
 
@@ -629,6 +789,25 @@ class SampleTags(BaseModel):
 
 class SampleFavorite(BaseModel):
     favorite: bool
+
+
+class CrateCreate(BaseModel):
+    name: str
+
+
+class CrateItemAdd(BaseModel):
+    sample_id: int
+
+
+class FolderExclude(BaseModel):
+    root: str
+    folder: str = ""
+    excluded: bool
+
+
+class FolderReveal(BaseModel):
+    root: str
+    folder: str = ""
 
 
 class SampleCopy(BaseModel):
@@ -666,7 +845,23 @@ def _public_sample(item: dict) -> dict:
         item.pop(column, None)
     item["key"] = item.pop("musical_key", None) or ""
     item["favorite"] = bool(item.get("favorite"))
+    is_preset = str(item.get("ext") or "").lower() in PRESET_EXT
+    item["is_preset"] = is_preset
+    if is_preset:
+        item["has_preview"] = preview_path_for(item.get("path") or "").is_file()
     return item
+
+
+def _audio_source(path: Path) -> Path:
+    if path.suffix.lower() in PRESET_EXT:
+        wav = preview_path_for(path)
+        if not wav.is_file():
+            raise HTTPException(
+                404,
+                "preset preview WAV not rendered yet (run `abl presets render-previews`)",
+            )
+        return wav
+    return path
 
 
 def _loops(row: dict) -> bool:
@@ -705,6 +900,27 @@ def _load(request: Request, sample_id: int) -> tuple[dict, Path]:
     if not path.is_file():
         raise HTTPException(404, "sample file is missing")
     return row_dict(row), path
+
+
+def _resolve_folder(request: Request, root_id: str, folder: str) -> Path:
+    """Resolve a catalog (root, folder) pair to a real directory inside the library."""
+    app = request.app
+    root = next((r for r in app.state.roots if r.id == root_id), None)
+    if root is None:
+        raise HTTPException(404, "folder root not found")
+    norm = normalize_folder(folder)
+    parts = [part for part in norm.split("/") if part] if norm else []
+    if any(part == ".." for part in parts):
+        raise HTTPException(403, "path is outside the library")
+    candidates = [root.path.joinpath(*parts)] if parts else [root.path]
+    if parts:
+        # pack_and_folder strips a leading "packs" directory, so check under packs/ too.
+        candidates.append(root.path.joinpath("packs", *parts))
+        candidates.append(root.path.joinpath("Packs", *parts))
+    for candidate in candidates:
+        if is_under_root(candidate, app.state.roots) and candidate.is_dir():
+            return candidate
+    raise HTTPException(404, "folder is missing")
 
 
 app = create_app(link_port=8771)

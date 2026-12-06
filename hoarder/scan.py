@@ -15,8 +15,8 @@ from hoarder.db import (
     mark_duplicates,
     upsert_many,
 )
-from hoarder.probe import probe
-from hoarder.roots import AUDIO_EXT, Root
+from hoarder.probe import AudioMeta, probe
+from hoarder.roots import INDEXED_EXT, PRESET_EXT, Root, preview_path_for
 
 BATCH = 200
 
@@ -112,10 +112,11 @@ def _scan_root(conn, root: Root) -> None:
             if filename.startswith(".") or filename.startswith("._"):
                 continue
             ext = os.path.splitext(filename)[1].lower()
-            if ext not in AUDIO_EXT:
+            if ext not in INDEXED_EXT:
                 continue
             full = os.path.join(dirpath, filename)
             path = Path(full)
+            is_preset = ext in PRESET_EXT
             try:
                 size = os.path.getsize(full)
                 mtime = os.path.getmtime(full)
@@ -127,9 +128,20 @@ def _scan_root(conn, root: Root) -> None:
             with state.lock:
                 state.seen += 1
             previous = stamps.get(full)
-            if previous is not None and previous[0] == size and abs(previous[1] - mtime) < 1e-3:
-                continue
-            meta = probe(path)
+            if is_preset:
+                preview_wav = preview_path_for(path)
+                if preview_wav.is_file():
+                    try:
+                        mtime = max(mtime, preview_wav.stat().st_mtime)
+                    except OSError:
+                        pass
+                if previous is not None and previous[0] == size and abs(previous[1] - mtime) < 1e-3:
+                    continue
+                meta = probe(preview_wav) if preview_wav.is_file() else AudioMeta(None, None, None, None)
+            else:
+                if previous is not None and previous[0] == size and abs(previous[1] - mtime) < 1e-3:
+                    continue
+                meta = probe(path)
             try:
                 pack, folder = pack_and_folder(root.path, path)
             except ValueError:

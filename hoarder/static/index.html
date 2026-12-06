@@ -16,7 +16,7 @@
       }
     } catch (err) {}
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=41" />
+  <link rel="stylesheet" href="/static/styles.css?v=47" />
 </head>
 <body>
   <div class="app">
@@ -33,6 +33,11 @@
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
               <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 12a4 4 0 0 1 4-4h3a4 4 0 0 1 0 8h-1"/>
               <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15 12a4 4 0 0 1-4 4H8a4 4 0 0 1 0-8h1"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="catalog-btn" aria-label="Hoard" title="Hoard">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.4.6L12.4 6H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/>
             </svg>
           </button>
           <div class="menu">
@@ -119,7 +124,13 @@
           <button type="button" class="btn ghost" id="genre-btn" aria-expanded="false" aria-controls="genre-panel">Any</button>
           <div class="menu-panel" id="genre-panel" hidden></div>
         </div>
+        <div class="seg kind-seg" id="kind-filter" role="group" aria-label="Item type">
+          <button type="button" data-kind="" class="on" aria-pressed="true">All</button>
+          <button type="button" data-kind="sample" aria-pressed="false">Samples</button>
+          <button type="button" data-kind="preset" aria-pressed="false">Presets</button>
+        </div>
         <button type="button" class="btn ghost fav-filter" id="fav-filter" aria-pressed="false" title="Show only favorites"><span class="fav-star" aria-hidden="true">★</span> Favorites</button>
+        <button type="button" class="btn ghost crate-btn" id="crate-btn" title="Open crate for enABLEr">Crate <span id="crate-count" class="crate-count">0</span></button>
       </div>
       <div class="tag-row">
         <span class="tag-label">Sample</span>
@@ -242,6 +253,7 @@
   <div id="file-menu" class="file-menu" hidden>
     <button type="button" id="open-explorer">Open in Explorer</button>
     <button type="button" id="copy-modified">Copy modified</button>
+    <button type="button" id="menu-crate">Add to crate</button>
   </div>
   <audio id="audio" preload="auto"></audio>
   <div id="support" class="support" hidden>
@@ -251,6 +263,57 @@
       <p class="support-sign">-Russell</p>
     </div>
   </div>
-  <script src="/static/app.js?v=44"></script>
+  <div id="catalog-modal" class="catalog-modal" hidden>
+    <div class="catalog-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
+      <header class="catalog-head">
+        <div class="catalog-head-left">
+          <h2 id="catalog-title">Hoard</h2>
+          <span class="catalog-summary" id="catalog-summary">—</span>
+        </div>
+        <div class="catalog-head-right">
+          <input id="catalog-filter" class="catalog-filter" type="search" placeholder="Filter folders or files…" autocomplete="off" aria-label="Filter folders or files" />
+          <button type="button" class="catalog-close" id="catalog-close" aria-label="Close">×</button>
+        </div>
+      </header>
+      <div class="catalog-body">
+        <aside class="catalog-tree-pane" aria-label="Folders">
+          <div class="catalog-pane-head">
+            <span>Folders</span>
+            <span class="dim">Uncheck to exclude</span>
+          </div>
+          <ul id="catalog-tree" class="catalog-tree" role="tree"></ul>
+        </aside>
+        <section class="catalog-files-pane" aria-label="Folder contents">
+          <div class="catalog-pane-head catalog-crumb-bar">
+            <span id="catalog-crumb" class="catalog-crumb">Select a folder</span>
+            <span id="catalog-dir-count" class="dim"></span>
+          </div>
+          <ul id="catalog-files" class="catalog-files"></ul>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div id="crate-modal" class="crate-modal" hidden>
+    <div class="crate-dialog" role="dialog" aria-modal="true" aria-labelledby="crate-title">
+      <header class="catalog-head">
+        <div class="catalog-head-left">
+          <h2 id="crate-title">Crate</h2>
+          <select id="crate-select" class="crate-select" aria-label="Active crate"></select>
+        </div>
+        <div class="catalog-head-right">
+          <input id="crate-new-name" class="catalog-filter" type="text" placeholder="New crate name…" autocomplete="off" />
+          <button type="button" class="btn ghost" id="crate-create">New</button>
+          <button type="button" class="btn ghost" id="crate-delete" title="Delete active crate">Delete</button>
+          <button type="button" class="catalog-close" id="crate-close" aria-label="Close">×</button>
+        </div>
+      </header>
+      <ul id="crate-items" class="crate-items"></ul>
+      <footer class="crate-foot">
+        <code id="crate-cmd" class="crate-cmd"></code>
+        <button type="button" class="btn primary" id="crate-copy-cmd">Copy abl command</button>
+      </footer>
+    </div>
+  </div>
+  <script src="/static/app.js?v=52"></script>
 </body>
 </html>

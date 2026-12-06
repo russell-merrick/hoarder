@@ -1175,6 +1175,192 @@ def test_project_skips_process_poll_when_link_is_connected(tmp_path: Path, monke
         assert called["count"] == 0
 
 
+def test_catalog_tree_and_persistent_folder_exclusions(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    _wav(root / "Alpha" / "Kicks" / "kick_01.wav", seconds=0.2)
+    _wav(root / "Alpha" / "Snares" / "snare_01.wav", seconds=0.2)
+    _wav(root / "Beta" / "hat_01.wav", seconds=0.2)
+    _wav(root / "loose.wav", seconds=0.2)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        tree = client.get("/api/catalog/tree").json()
+        assert tree["included_samples"] == 4
+        assert tree["excluded_samples"] == 0
+        assert len(tree["roots"]) == 1
+        root_node = tree["roots"][0]
+        assert root_node["name"] == "Samples"
+        assert root_node["count"] == 4
+        assert [child["name"] for child in root_node["children"]] == ["Alpha", "Beta"]
+
+        # Exclude entire Alpha folder.
+        res = client.post(
+            "/api/catalog/exclude",
+            json={"root": "curated", "folder": "Alpha", "excluded": True},
+        )
+        assert res.status_code == 200
+        assert res.json()["excluded"] == [{"root": "curated", "folder": "Alpha"}]
+
+        # Search, status, and random now skip Alpha.
+        samples = client.get("/api/samples").json()
+        assert samples["total"] == 2
+        assert {item["name"] for item in samples["items"]} == {"hat_01.wav", "loose.wav"}
+        status = client.get("/api/status").json()
+        assert status["samples"] == 2
+        assert status["active"] == 2
+        assert status["excluded_folders"] == 1
+
+        # Viewer still lists samples inside excluded folders.
+        viewer = client.get("/api/catalog/samples", params={"root": "curated", "folder": "Alpha/Kicks"}).json()
+        assert viewer["total"] == 1
+        assert viewer["items"][0]["name"] == "kick_01.wav"
+
+        # Viewer filter matches by filename as well as directory name.
+        by_file = client.get("/api/catalog/tree", params={"q": "hat_01"}).json()
+        assert by_file["included_samples"] == 1
+        assert [c["name"] for c in by_file["roots"][0]["children"]] == ["Beta"]
+        file_hits = client.get("/api/catalog/samples", params={"root": "curated", "folder": "Beta", "q": "hat_01"}).json()
+        assert [item["name"] for item in file_hits["items"]] == ["hat_01.wav"]
+
+        # Re-including Alpha/Kicks splits Alpha exclusion so Alpha/Snares stays excluded.
+        res = client.post(
+            "/api/catalog/exclude",
+            json={"root": "curated", "folder": "Alpha/Kicks", "excluded": False},
+        )
+        assert res.status_code == 200
+        assert res.json()["excluded"] == [{"root": "curated", "folder": "Alpha/Snares"}]
+
+        samples = client.get("/api/samples").json()
+        assert {item["name"] for item in samples["items"]} == {"kick_01.wav", "hat_01.wav", "loose.wav"}
+
+        tree = client.get("/api/catalog/tree").json()
+        alpha = next(c for c in tree["roots"][0]["children"] if c["name"] == "Alpha")
+        assert alpha["excluded"] is False
+        assert alpha["partial"] is True
+        assert tree["included_samples"] == 3
+        assert tree["excluded_samples"] == 1
+
+    # Restart app & rescan: exclusions are remembered.
+    _run(db, roots)
+    restarted = create_app(db, roots, scan_on_start=False)
+    with TestClient(restarted) as client:
+        samples = client.get("/api/samples").json()
+        assert {item["name"] for item in samples["items"]} == {"kick_01.wav", "hat_01.wav", "loose.wav"}
+        # Exclude whole root, then re-include it.
+        client.post("/api/catalog/exclude", json={"root": "curated", "folder": "", "excluded": True})
+        assert client.get("/api/samples").json()["total"] == 0
+        assert client.get("/api/samples/random").json()["item"] is None
+        client.post("/api/catalog/exclude", json={"root": "curated", "folder": "", "excluded": False})
+        assert client.get("/api/samples").json()["total"] == 4
+
+
+def test_place_copy_handles_locked_dest(tmp_path: Path, monkeypatch) -> None:
+    import hoarder.app as app_mod
+
+    monkeypatch.setattr(app_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+    source = tmp_path / "src.wav"
+    rendered = tmp_path / "rendered.wav"
+    source.write_bytes(b"SRC")
+    rendered.write_bytes(b"NEWDATA")
+    dest_dir = tmp_path / "hoarder-link"
+    dest_dir.mkdir()
+    locked = dest_dir / "kick +2.wav"
+    locked.write_bytes(b"OLDDATA")
+
+    orig_write = Path.write_bytes
+
+    def fail_on_locked(self: Path, data: bytes):
+        if self.resolve() == locked.resolve():
+            raise PermissionError("file in use")
+        return orig_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_on_locked)
+    placed = app_mod._place_copy(rendered, source, "kick +2.wav")
+    assert placed.name == "kick +2 (2).wav"
+    assert placed.read_bytes() == b"NEWDATA"
+
+
+def test_exclude_roles_and_seeded_shuffle(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    for idx in range(1, 13):
+        _wav(root / "Kicks" / f"kick_{idx:02d}.wav", seconds=0.2)
+    _wav(root / "Snares" / "snare_01.wav", seconds=0.2)
+    _wav(root / "Hats" / "hat_01.wav", seconds=0.2)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        no_kicks = client.get("/api/samples", params={"exclude_roles": "kick"}).json()
+        assert no_kicks["total"] == 2
+        assert {item["name"] for item in no_kicks["items"]} == {"snare_01.wav", "hat_01.wav"}
+
+        rand = client.get("/api/samples/random", params={"exclude_roles": "kick,snare"}).json()["item"]
+        assert rand is not None and rand["name"] == "hat_01.wav"
+
+        # Seeded shuffle is deterministic for the same seed and changes with a different seed.
+        s1_a = [item["id"] for item in client.get("/api/samples", params={"sort": "shuffle", "seed": 111}).json()["items"]]
+        s1_b = [item["id"] for item in client.get("/api/samples", params={"sort": "shuffle", "seed": 111}).json()["items"]]
+        s2 = [item["id"] for item in client.get("/api/samples", params={"sort": "shuffle", "seed": 99999}).json()["items"]]
+        assert s1_a == s1_b
+        assert len(s1_a) == 14
+        assert set(s1_a) == set(s2)
+        assert s1_a != s2
+
+
+def test_catalog_reveal_folder_windows_and_mac(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "library"
+    target = root / "packs" / "Alpha" / "Kicks"
+    _wav(target / "kick_01.wav", seconds=0.2)
+    db = tmp_path / "library.db"
+    roots = (Root("curated", "Samples", root),)
+    _run(db, roots)
+
+    opened: list = []
+
+    def fake_popen(args, **_kwargs):
+        opened.append(args)
+
+    monkeypatch.setattr("hoarder.app.subprocess.Popen", fake_popen)
+    app = create_app(db, roots, scan_on_start=False)
+    with TestClient(app) as client:
+        monkeypatch.setattr("hoarder.app.sys.platform", "win32")
+        res = client.post("/api/catalog/reveal", json={"root": "curated", "folder": "Alpha/Kicks"})
+        assert res.status_code == 200
+        assert opened[-1] == f'explorer.exe "{target}"'
+
+        monkeypatch.setattr("hoarder.app.sys.platform", "darwin")
+        res = client.post("/api/catalog/reveal", json={"root": "curated", "folder": "Alpha/Kicks"})
+        assert res.status_code == 200
+        assert opened[-1] == ["open", str(target)]
+
+        blocked = client.post("/api/catalog/reveal", json={"root": "curated", "folder": "../outside"})
+        assert blocked.status_code == 403
+
+
+def test_clipboard_copy_on_mac_uses_osascript(tmp_path: Path, monkeypatch) -> None:
+    import hoarder.clipboard as clip_mod
+
+    target = tmp_path / "kick.wav"
+    _wav(target, seconds=0.1)
+    calls: list[list[str]] = []
+
+    def fake_run(args, **_kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(clip_mod.sys, "platform", "darwin")
+    monkeypatch.setattr(clip_mod.subprocess, "run", fake_run)
+    clip_mod.copy_file(target)
+    assert len(calls) == 1
+    assert calls[0][0] == "osascript"
+    assert calls[0][-1] == str(target.resolve())
+
+
 def _row(name: str, pack: str, duration: float | None) -> dict:
     return {
         "path": f"C:\\samples\\{pack}\\{name}",

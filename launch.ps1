@@ -59,7 +59,7 @@ if (-not $edge) {
 $profile = Join-Path $env:LOCALAPPDATA "Hoarder\edge"
 New-Item -ItemType Directory -Force -Path $profile | Out-Null
 # Edge stores the last size and position in this profile. A fixed size on every launch would replace it.
-$edgeArgs = "--app=http://127.0.0.1:8770 --user-data-dir=`"$profile`""
+$edgeArgs = "--app=http://127.0.0.1:8770 --user-data-dir=`"$profile`" --disable-extensions"
 $prefs = Join-Path $profile "Default\Preferences"
 $saved = $false
 if (Test-Path $prefs) {

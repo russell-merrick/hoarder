@@ -7,7 +7,9 @@ which is not in the repo; roots.example.json shows the format.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +42,31 @@ AUDIO_EXT = frozenset({
     ".rex",
     ".rx2",
 })
+
+PRESET_EXT = frozenset({
+    ".vstpreset",
+    ".adv",
+})
+
+INDEXED_EXT = AUDIO_EXT | PRESET_EXT
+
+
+def default_preview_dir() -> Path:
+    """Shared preview WAV cache directory (matches enABLEr's ``ABL_PREVIEW_DIR``)."""
+    override = os.environ.get("ABL_PREVIEW_DIR")
+    if override:
+        return Path(override)
+    return Path.home() / ".abl" / "previews"
+
+
+def preview_path_for(preset_path: str | Path, cache_dir: Path | None = None) -> Path:
+    """Deterministic preview WAV path for a ``.vstpreset`` or ``.adv`` file."""
+    src = Path(preset_path)
+    key = src.stem.strip().lower().encode("utf-8")
+    digest = hashlib.sha1(key).hexdigest()[:8]
+    safe = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in src.stem)[:60]
+    folder = cache_dir or default_preview_dir()
+    return folder / f"{safe}_{digest}.wav"
 
 
 def is_under_root(path: Path, roots: tuple[Root, ...] | list[Root]) -> bool:

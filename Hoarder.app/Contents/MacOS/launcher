@@ -80,7 +80,7 @@ prefs="$profile/Default/Preferences"
 if [[ ! -f "$prefs" ]] || ! grep -q '"app_window_placement"' "$prefs" 2>/dev/null; then
   size_args=(--window-size=1280,800)
 fi
-if ! open -na "$browser" --args --app="$url" --user-data-dir="$profile" "${size_args[@]}"; then
+if ! open -na "$browser" --args --app="$url" --user-data-dir="$profile" --disable-extensions "${size_args[@]}"; then
   say "The Hoarder window could not open."
   exit 1
 fi

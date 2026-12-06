@@ -15,7 +15,6 @@ from __future__ import annotations
 import queue
 import sys
 import threading
-from ctypes import wintypes
 from pathlib import Path
 
 import ctypes
@@ -34,6 +33,11 @@ DRAGDROP_S_DROP = 0x00040100
 DRAGDROP_S_CANCEL = 0x00040101
 DRAGDROP_S_USEDEFAULTCURSORS = 0x00040102
 DROPEFFECT_COPY = 1
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+else:
+    wintypes = None  # type: ignore[assignment]
 
 
 class _GUID(ctypes.Structure):
@@ -155,30 +159,33 @@ def paths_from_hdrop(handle: int) -> list[str]:
     return found
 
 
-_QI = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
-_ADDREF = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
-_RELEASE = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
-_GETDATA = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_STGMEDIUM))
-_GETDATAHERE = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_STGMEDIUM))
-_QUERYGETDATA = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC))
-_CANONICAL = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_FORMATETC))
-_SETDATA = ctypes.WINFUNCTYPE(
-    ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_STGMEDIUM), wintypes.BOOL
+_WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+_HRESULT = getattr(ctypes, "HRESULT", ctypes.c_long)
+
+_QI = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
+_ADDREF = _WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
+_RELEASE = _WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
+_GETDATA = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_STGMEDIUM))
+_GETDATAHERE = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_STGMEDIUM))
+_QUERYGETDATA = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC))
+_CANONICAL = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_FORMATETC))
+_SETDATA = _WINFUNCTYPE(
+    _HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.POINTER(_STGMEDIUM), wintypes.BOOL
 )
-_ENUM = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p))
-_ADVISE = ctypes.WINFUNCTYPE(
-    ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)
+_ENUM = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p))
+_ADVISE = _WINFUNCTYPE(
+    _HRESULT, ctypes.c_void_p, ctypes.POINTER(_FORMATETC), ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)
 )
-_UNADVISE = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, wintypes.DWORD)
-_ENUMADVISE = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
-_CONTINUE = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD)
-_FEEDBACK = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, wintypes.DWORD)
-_NEXT = ctypes.WINFUNCTYPE(
-    ctypes.HRESULT, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(_FORMATETC), ctypes.POINTER(wintypes.ULONG)
+_UNADVISE = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, wintypes.DWORD)
+_ENUMADVISE = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+_CONTINUE = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD)
+_FEEDBACK = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, wintypes.DWORD)
+_NEXT = _WINFUNCTYPE(
+    _HRESULT, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(_FORMATETC), ctypes.POINTER(wintypes.ULONG)
 )
-_SKIP = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, wintypes.ULONG)
-_RESET = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p)
-_CLONE = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+_SKIP = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, wintypes.ULONG)
+_RESET = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p)
+_CLONE = _WINFUNCTYPE(_HRESULT, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
 
 
 class _EnumVtbl(ctypes.Structure):
@@ -392,23 +399,36 @@ class _MSG(ctypes.Structure):
     ]
 
 
+PM_REMOVE = 0x0001
+
+
 def _user32():
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
     user32.GetCursorPos.restype = wintypes.BOOL
     user32.WindowFromPoint.argtypes = [wintypes.POINT]
     user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     user32.GetWindowThreadProcessId.restype = wintypes.DWORD
     user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
     user32.AttachThreadInput.restype = wintypes.BOOL
+    user32.ReleaseCapture.argtypes = []
+    user32.ReleaseCapture.restype = wintypes.BOOL
     user32.PeekMessageW.argtypes = [ctypes.POINTER(_MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
     user32.PeekMessageW.restype = wintypes.BOOL
-    user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.UINT, ctypes.c_void_p]
-    user32.SetTimer.restype = ctypes.c_uint
-    user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_uint]
+    user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+    user32.SetTimer.restype = ctypes.c_size_t
+    user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
     user32.KillTimer.restype = wintypes.BOOL
     return user32
+
+
+def _drain_messages(user32) -> None:
+    msg = _MSG()
+    while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
+        pass
 
 
 def _thread_id() -> int:
@@ -419,14 +439,16 @@ def _thread_id() -> int:
 
 def _attach_cursor_thread(user32) -> int:
     """Share input with the window under the cursor so this thread can take the drag."""
+    mine = _thread_id()
+    hwnd = None
     point = wintypes.POINT()
-    if not user32.GetCursorPos(ctypes.byref(point)):
-        return 0
-    hwnd = user32.WindowFromPoint(point)
+    if user32.GetCursorPos(ctypes.byref(point)):
+        hwnd = user32.WindowFromPoint(point)
+    if not hwnd:
+        hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return 0
     other = user32.GetWindowThreadProcessId(hwnd, None)
-    mine = _thread_id()
     if not other or other == mine:
         return 0
     if not user32.AttachThreadInput(mine, other, True):
@@ -436,14 +458,18 @@ def _attach_cursor_thread(user32) -> int:
 
 def _drag_now(path: Path) -> int:
     user32 = _user32()
-    # A message queue has to exist before the timer or the drag loop can wait on it.
-    user32.PeekMessageW(ctypes.byref(_MSG()), None, 0, 0, 0)
+    # Ensure a message queue exists and is empty before starting the modal drag loop.
+    _drain_messages(user32)
     if not _button_down():
         return 0
     ole32 = ctypes.WinDLL("ole32", use_last_error=True)
     ole32.DoDragDrop.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
     ole32.DoDragDrop.restype = ctypes.HRESULT
     attached = _attach_cursor_thread(user32)
+    if attached:
+        # Release the browser's mouse capture so it cleanly ends pointer tracking
+        # and DoDragDrop can take capture on repeated drags.
+        user32.ReleaseCapture()
     timer = user32.SetTimer(None, 0, 30, None)
     alive: list[object] = []
     try:
@@ -458,52 +484,43 @@ def _drag_now(path: Path) -> int:
         )
         return int(effect.value)
     finally:
-        alive.clear()
         if timer:
             user32.KillTimer(None, timer)
+        _drain_messages(user32)
         if attached:
             user32.AttachThreadInput(_thread_id(), attached, False)
+        alive.clear()
 
 
-class _DragThread:
-    """One apartment thread for every drag. DoDragDrop has to pump messages there."""
-
-    def __init__(self) -> None:
-        self._queue: queue.Queue = queue.Queue()
-        self._thread = threading.Thread(target=self._run, name="hoarder-drag", daemon=True)
-        self._thread.start()
-
-    def _run(self) -> None:
-        ole32 = ctypes.WinDLL("ole32", use_last_error=True)
-        ole32.OleInitialize.argtypes = [ctypes.c_void_p]
-        ole32.OleInitialize.restype = ctypes.HRESULT
-        ole32.OleInitialize(None)
-        while True:
-            path, slot = self._queue.get()
-            try:
-                slot.put(_drag_now(path))
-            except BaseException as exc:
-                slot.put(exc)
-
-    def drag(self, path: Path) -> int:
-        slot: queue.Queue = queue.Queue(1)
-        self._queue.put((path, slot))
-        result = slot.get()
-        if isinstance(result, BaseException):
-            raise result
-        return result
-
-
-_drag_thread: _DragThread | None = None
 _drag_lock = threading.Lock()
 
 
 def drag_file(path: Path) -> int:
-    """Run a copy drag of this file. Returns the drop effect, or 0 when cancelled."""
+    """Run a copy drag of this file on a fresh STA thread. Returns the drop effect, or 0 when cancelled."""
     if sys.platform != "win32":
         raise OSError("file drag is only available on Windows")
-    global _drag_thread
     with _drag_lock:
-        if _drag_thread is None:
-            _drag_thread = _DragThread()
-    return _drag_thread.drag(path)
+        slot: queue.Queue = queue.Queue(1)
+
+        def _run() -> None:
+            ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+            ole32.OleInitialize.argtypes = [ctypes.c_void_p]
+            ole32.OleInitialize.restype = ctypes.HRESULT
+            ole32.OleUninitialize.argtypes = []
+            ole32.OleUninitialize.restype = None
+            hr = ole32.OleInitialize(None)
+            try:
+                slot.put(_drag_now(path))
+            except BaseException as exc:
+                slot.put(exc)
+            finally:
+                if hr in (S_OK, S_FALSE):
+                    ole32.OleUninitialize()
+
+        thread = threading.Thread(target=_run, name="hoarder-drag", daemon=True)
+        thread.start()
+        result = slot.get()
+        thread.join(timeout=1.0)
+        if isinstance(result, BaseException):
+            raise result
+        return result
