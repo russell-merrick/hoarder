@@ -1955,15 +1955,6 @@ function bind() {
     }
   });
   $("crate-delete").addEventListener("click", () => deleteActiveCrate());
-  $("crate-copy-cmd").addEventListener("click", async () => {
-    const cmd = $("crate-cmd").textContent || "";
-    if (!cmd) return;
-    try {
-      await navigator.clipboard.writeText(cmd);
-      $("crate-copy-cmd").textContent = "Copied!";
-      setTimeout(() => { $("crate-copy-cmd").textContent = "Copy abl command"; }, 1200);
-    } catch (_err) {}
-  });
   loadCrates();
 
   $("stretch").addEventListener("click", (event) => {
@@ -2735,9 +2726,6 @@ function renderCrateModal() {
   }
   const active = cratesList.find((c) => c.id === activeCrateId) || null;
   $("crate-delete").disabled = !active;
-  $("crate-cmd").textContent = active
-    ? `abl palette build "${active.name}" --key "F minor" --ideas 4`
-    : "Create a crate and click + Crate on samples or VST presets";
 
   const list = $("crate-items");
   list.replaceChildren();

@@ -1873,23 +1873,3 @@ html[data-theme="rainbow"] body {
   font-size: 0.82em;
   color: var(--text-dim);
 }
-
-.crate-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-muted);
-}
-
-.crate-cmd {
-  flex: 1 1 auto;
-  font-family: var(--mono);
-  font-size: 0.82em;
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
