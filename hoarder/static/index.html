@@ -16,7 +16,7 @@
       }
     } catch (err) {}
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=48" />
+  <link rel="stylesheet" href="/static/styles.css?v=52" />
 </head>
 <body>
   <div class="app">
@@ -130,7 +130,7 @@
           <button type="button" data-kind="preset" aria-pressed="false">Presets</button>
         </div>
         <button type="button" class="btn ghost fav-filter" id="fav-filter" aria-pressed="false" title="Show only favorites"><span class="fav-star" aria-hidden="true">★</span> Favorites</button>
-        <button type="button" class="btn ghost crate-btn" id="crate-btn" title="Open crate for enABLEr">Crate <span id="crate-count" class="crate-count">0</span></button>
+        <button type="button" class="btn ghost crate-btn" id="crate-btn" aria-pressed="true" title="Toggle crate sidebar">Crate <span id="crate-count" class="crate-count">0</span></button>
       </div>
       <div class="tag-row">
         <span class="tag-label">Sample</span>
@@ -162,27 +162,45 @@
       </div>
     </section>
 
-    <section class="panel results" aria-label="Samples">
-      <div class="results-bar" id="results-bar">
-        <span id="result-count">—</span>
-        <span class="dim" id="scan-note"></span>
-      </div>
-      <ul id="hits" class="hits">
-        <li class="hit-head" id="hit-head">
-          <span></span>
-          <span></span>
-          <button type="button" class="col-sort" data-sort="name">File name<span class="arrow" aria-hidden="true"></span></button>
-          <button type="button" class="col-sort end" data-sort="bpm">BPM<span class="arrow" aria-hidden="true"></span></button>
-          <button type="button" class="col-sort end" data-sort="key">Key<span class="arrow" aria-hidden="true"></span></button>
-          <button type="button" class="col-sort end" data-sort="duration">Time<span class="arrow" aria-hidden="true"></span></button>
-        </li>
-        <li class="pager" id="pager" hidden>
-          <button type="button" class="btn ghost" id="prev" disabled>Prev</button>
-          <span id="page" class="dim"></span>
-          <button type="button" class="btn ghost" id="next" disabled>Next</button>
-        </li>
-      </ul>
-    </section>
+    <div class="workspace">
+      <section class="panel results" aria-label="Samples">
+        <div class="results-bar" id="results-bar">
+          <span id="result-count">—</span>
+          <span class="dim" id="scan-note"></span>
+        </div>
+        <ul id="hits" class="hits">
+          <li class="hit-head" id="hit-head">
+            <span></span>
+            <span></span>
+            <button type="button" class="col-sort" data-sort="name">File name<span class="arrow" aria-hidden="true"></span></button>
+            <button type="button" class="col-sort end" data-sort="bpm">BPM<span class="arrow" aria-hidden="true"></span></button>
+            <button type="button" class="col-sort end" data-sort="key">Key<span class="arrow" aria-hidden="true"></span></button>
+            <button type="button" class="col-sort end" data-sort="duration">Time<span class="arrow" aria-hidden="true"></span></button>
+          </li>
+          <li class="pager" id="pager" hidden>
+            <button type="button" class="btn ghost" id="prev" disabled>Prev</button>
+            <span id="page" class="dim"></span>
+            <button type="button" class="btn ghost" id="next" disabled>Next</button>
+          </li>
+        </ul>
+      </section>
+
+      <aside id="crate-sidebar" class="panel crate-sidebar" aria-label="Crate">
+        <header class="crate-head">
+          <div class="crate-head-top">
+            <h2 id="crate-title">Crate</h2>
+            <select id="crate-select" class="crate-select" aria-label="Active crate"></select>
+            <button type="button" class="btn ghost crate-del" id="crate-delete" title="Delete active crate">Del</button>
+            <button type="button" class="catalog-close" id="crate-close" aria-label="Hide crate sidebar" title="Hide crate sidebar">×</button>
+          </div>
+          <div class="crate-head-new">
+            <input id="crate-new-name" class="crate-new-input" type="text" placeholder="New crate name…" autocomplete="off" />
+            <button type="button" class="btn ghost" id="crate-create">New</button>
+          </div>
+        </header>
+        <ul id="crate-items" class="crate-items"></ul>
+      </aside>
+    </div>
 
     <section class="panel player" aria-label="Preview">
       <div class="player-head">
@@ -293,23 +311,17 @@
       </div>
     </div>
   </div>
-  <div id="crate-modal" class="crate-modal" hidden>
-    <div class="crate-dialog" role="dialog" aria-modal="true" aria-labelledby="crate-title">
-      <header class="catalog-head">
-        <div class="catalog-head-left">
-          <h2 id="crate-title">Crate</h2>
-          <select id="crate-select" class="crate-select" aria-label="Active crate"></select>
-        </div>
-        <div class="catalog-head-right">
-          <input id="crate-new-name" class="catalog-filter" type="text" placeholder="New crate name…" autocomplete="off" />
-          <button type="button" class="btn ghost" id="crate-create">New</button>
-          <button type="button" class="btn ghost" id="crate-delete" title="Delete active crate">Delete</button>
-          <button type="button" class="catalog-close" id="crate-close" aria-label="Close">×</button>
-        </div>
-      </header>
-      <ul id="crate-items" class="crate-items"></ul>
+  <div id="confirm-modal" class="confirm-modal" hidden>
+    <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Delete crate?</h2>
+      <p id="confirm-message" class="confirm-message"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn ghost" id="confirm-no">No (N)</button>
+        <button type="button" class="btn primary confirm-yes" id="confirm-yes">Yes (Y)</button>
+      </div>
     </div>
   </div>
-  <script src="/static/app.js?v=54"></script>
+  <div id="drag-ghost" class="drag-ghost" hidden></div>
+  <script src="/static/app.js?v=59"></script>
 </body>
 </html>

@@ -348,21 +348,10 @@ function fillMeta(meta, sample) {
     event.stopPropagation();
     openTagEditor(sample, add);
   });
-  const crateBtn = document.createElement("button");
-  crateBtn.type = "button";
-  const inCrate = crateItemIds.has(sample.id);
-  crateBtn.className = "crate-add" + (inCrate ? " in-crate" : "");
-  crateBtn.dataset.crateSample = String(sample.id);
-  crateBtn.textContent = inCrate ? "✓ Crate" : "+ Crate";
-  crateBtn.title = inCrate ? "Remove from active crate" : "Add to active crate";
-  crateBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    toggleCrateItem(sample);
-  });
   const path = document.createElement("span");
   path.className = "meta-path";
   path.textContent = folderText(sample);
-  meta.append(crateBtn, tags, add, path);
+  meta.append(tags, add, path);
 }
 
 function paintTags(tags, sample) {
@@ -1310,66 +1299,136 @@ function dragFile(sample) {
 
 const nativeDrag = /Windows/.test(navigator.userAgent);
 let dragInFlight = false;
+let draggingSample = null;
+
+function isPointInEl(el, x, y) {
+  if (!el || el.hidden) return false;
+  const rect = el.getBoundingClientRect();
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function crateDropTargetAt(x, y) {
+  const sidebar = $("crate-sidebar");
+  if (isPointInEl(sidebar, x, y)) return sidebar;
+  const btn = $("crate-btn");
+  if (sidebar && sidebar.hidden && isPointInEl(btn, x, y)) return btn;
+  return null;
+}
+
+function setCrateDropHighlight(target) {
+  $("crate-sidebar").classList.toggle("drop-target", target === $("crate-sidebar"));
+  $("crate-btn").classList.toggle("drop-target", target === $("crate-btn"));
+}
+
+function showDragGhost(sample, x, y, overCrate) {
+  const ghost = $("drag-ghost");
+  if (!ghost) return;
+  ghost.textContent = overCrate ? `+ Crate: ${sample.name}` : sample.name;
+  ghost.classList.toggle("over-crate", Boolean(overCrate));
+  ghost.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y + 12)}px)`;
+  ghost.hidden = false;
+}
+
+function hideDragGhost() {
+  const ghost = $("drag-ghost");
+  if (ghost) ghost.hidden = true;
+}
+
+function startNativeDrag(el, sample) {
+  dragInFlight = true;
+  el.dataset.dragged = "1";
+  $("now-path").textContent = "Hold the drag until the sample is ready…";
+  fetch(`/api/samples/${sample.id}/drag`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(renderBody(sample)),
+  }).then((response) => response.json().then((body) => ({ ok: response.ok, body }))).then((result) => {
+    if (!result.ok) {
+      $("now-path").textContent = "Couldn't drag the sample.";
+      return;
+    }
+    $("now-path").textContent = result.body.effect ? "Dropped the sample." : "Drag cancelled.";
+  }).catch(() => {
+    $("now-path").textContent = "Couldn't drag the sample.";
+  }).finally(() => {
+    dragInFlight = false;
+    setTimeout(() => {
+      delete el.dataset.dragged;
+    }, 100);
+  });
+}
 
 function bindDrag(el, getSample) {
   let start = null;
-  const clearStart = () => {
+  const finishInWindowDrag = (event, allowDrop) => {
+    if (!start) return;
+    const active = start;
     start = null;
+    if (el.hasPointerCapture(active.pointer)) {
+      try { el.releasePointerCapture(active.pointer); } catch (_err) {}
+    }
+    hideDragGhost();
+    setCrateDropHighlight(null);
+    if (active.active) {
+      setTimeout(() => {
+        delete el.dataset.dragged;
+      }, 100);
+      if (allowDrop && event) {
+        const target = crateDropTargetAt(event.clientX, event.clientY);
+        if (target) {
+          addSampleToCrate(active.sample, target === $("crate-btn"));
+        }
+      }
+    }
   };
   el.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || !nativeDrag || dragInFlight) return;
     if (event.target.closest("button")) return;
     const sample = getSample();
     if (!sample) return;
-    start = { x: event.clientX, y: event.clientY, id: sample.id, pointer: event.pointerId, sent: false };
-    window.addEventListener("pointerup", clearStart, { once: true });
-    window.addEventListener("pointercancel", clearStart, { once: true });
-    window.addEventListener("blur", clearStart, { once: true });
+    start = { x: event.clientX, y: event.clientY, sample, pointer: event.pointerId, active: false, sent: false };
+    window.addEventListener("pointercancel", () => finishInWindowDrag(null, false), { once: true });
+    window.addEventListener("blur", () => finishInWindowDrag(null, false), { once: true });
   });
   el.addEventListener("pointermove", (event) => {
     if (!start || start.sent || dragInFlight || start.pointer !== event.pointerId) return;
     if ((event.buttons & 1) === 0) {
-      start = null;
+      finishInWindowDrag(event, false);
       return;
     }
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    if (dx * dx + dy * dy < 16) return;
-    start.sent = true;
-    dragInFlight = true;
-    el.dataset.dragged = "1";
-    if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
-    const sel = window.getSelection();
-    if (sel) sel.removeAllRanges();
-    const sample = getSample();
-    if (!sample) {
-      dragInFlight = false;
-      start = null;
-      return;
+    if (!start.active) {
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (dx * dx + dy * dy < 16) return;
+      start.active = true;
+      el.dataset.dragged = "1";
+      try { el.setPointerCapture(event.pointerId); } catch (_err) {}
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
     }
-    $("now-path").textContent = "Hold the drag until the sample is ready…";
-    fetch(`/api/samples/${sample.id}/drag`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(renderBody(sample)),
-    }).then((response) => response.json().then((body) => ({ ok: response.ok, body }))).then((result) => {
-      if (!result.ok) {
-        $("now-path").textContent = "Couldn't drag the sample.";
-        return;
+    const outside =
+      event.clientX <= 2 ||
+      event.clientY <= 2 ||
+      event.clientX >= window.innerWidth - 2 ||
+      event.clientY >= window.innerHeight - 2;
+    if (outside) {
+      const sample = start.sample;
+      start.sent = true;
+      if (el.hasPointerCapture(event.pointerId)) {
+        try { el.releasePointerCapture(event.pointerId); } catch (_err) {}
       }
-      $("now-path").textContent = result.body.effect ? "Dropped the sample." : "Drag cancelled.";
-    }).catch(() => {
-      $("now-path").textContent = "Couldn't drag the sample.";
-    }).finally(() => {
-      dragInFlight = false;
+      hideDragGhost();
+      setCrateDropHighlight(null);
       start = null;
-      setTimeout(() => {
-        delete el.dataset.dragged;
-      }, 100);
-    });
+      startNativeDrag(el, sample);
+      return;
+    }
+    const target = crateDropTargetAt(event.clientX, event.clientY);
+    setCrateDropHighlight(target);
+    showDragGhost(start.sample, event.clientX, event.clientY, Boolean(target));
   });
-  el.addEventListener("pointerup", clearStart);
-  el.addEventListener("pointercancel", clearStart);
+  el.addEventListener("pointerup", (event) => finishInWindowDrag(event, true));
+  el.addEventListener("pointercancel", () => finishInWindowDrag(null, false));
   el.addEventListener("dragstart", (event) => {
     if (nativeDrag) {
       event.preventDefault();
@@ -1380,12 +1439,18 @@ function bindDrag(el, getSample) {
       event.preventDefault();
       return;
     }
+    draggingSample = sample;
     const drop = dragFile(sample);
     const transfer = event.dataTransfer;
     transfer.clearData();
     transfer.effectAllowed = "copy";
+    transfer.setData("application/x-hoarder-sample-id", String(sample.id));
     // Live rejects an in-memory file and a web link. DownloadURL is the file drop it accepts.
     transfer.setData("DownloadURL", `application/octet-stream:${drop.name}:${drop.url}`);
+  });
+  el.addEventListener("dragend", () => {
+    draggingSample = null;
+    setCrateDropHighlight(null);
   });
 }
 
@@ -1397,6 +1462,12 @@ function showCurrent(sample) {
   $("play").textContent = isPlaying() ? "Stop" : "Play";
   $("play").classList.toggle("on", isPlaying());
   for (const row of $("hits").querySelectorAll(".hit")) {
+    const on = sample && row.title === sample.path;
+    row.classList.toggle("on", on);
+    const button = row.querySelector(".hit-play");
+    if (button) button.textContent = on && isPlaying() ? "■" : "▶";
+  }
+  for (const row of document.querySelectorAll("#crate-items .crate-row")) {
     const on = sample && row.title === sample.path;
     row.classList.toggle("on", on);
     const button = row.querySelector(".hit-play");
@@ -1932,20 +2003,17 @@ function bind() {
     refreshList();
   });
 
-  $("crate-btn").addEventListener("click", () => openCrateModal());
+  $("crate-btn").addEventListener("click", () => setCrateSidebarOpen($("crate-sidebar").hidden));
   $("menu-crate").addEventListener("click", () => {
     const sample = menuSample;
     closeFileMenu();
     if (sample) toggleCrateItem(sample);
   });
-  $("crate-close").addEventListener("click", () => { $("crate-modal").hidden = true; });
-  $("crate-modal").addEventListener("click", (event) => {
-    if (event.target === $("crate-modal")) $("crate-modal").hidden = true;
-  });
+  $("crate-close").addEventListener("click", () => setCrateSidebarOpen(false));
   $("crate-select").addEventListener("change", async () => {
     activeCrateId = Number($("crate-select").value) || null;
     await loadActiveCrateItems();
-    renderCrateModal();
+    renderCrateSidebar();
   });
   $("crate-create").addEventListener("click", () => createNewCrate());
   $("crate-new-name").addEventListener("keydown", (event) => {
@@ -1954,7 +2022,34 @@ function bind() {
       createNewCrate();
     }
   });
-  $("crate-delete").addEventListener("click", () => deleteActiveCrate());
+  $("crate-delete").addEventListener("click", () => confirmDeleteActiveCrate());
+  $("confirm-yes").addEventListener("click", () => resolveConfirm(true));
+  $("confirm-no").addEventListener("click", () => resolveConfirm(false));
+  $("confirm-modal").addEventListener("click", (event) => {
+    if (event.target === $("confirm-modal")) resolveConfirm(false);
+  });
+  for (const dropEl of [$("crate-sidebar"), $("crate-btn")]) {
+    dropEl.addEventListener("dragover", (event) => {
+      if (!draggingSample) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      setCrateDropHighlight(dropEl);
+    });
+    dropEl.addEventListener("dragleave", (event) => {
+      if (!dropEl.contains(event.relatedTarget)) {
+        dropEl.classList.remove("drop-target");
+      }
+    });
+    dropEl.addEventListener("drop", (event) => {
+      if (!draggingSample) return;
+      event.preventDefault();
+      const sample = draggingSample;
+      draggingSample = null;
+      setCrateDropHighlight(null);
+      addSampleToCrate(sample, dropEl === $("crate-btn"));
+    });
+  }
+  initCrateSidebar();
   loadCrates();
 
   $("stretch").addEventListener("click", (event) => {
@@ -2200,6 +2295,17 @@ function bind() {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (!$("confirm-modal").hidden) {
+      const k = event.key.toLowerCase();
+      if (k === "y" || event.key === "Enter") {
+        event.preventDefault();
+        resolveConfirm(true);
+      } else if (k === "n" || event.key === "Escape") {
+        event.preventDefault();
+        resolveConfirm(false);
+      }
+      return;
+    }
     if (!$("support").hidden) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -2222,6 +2328,13 @@ function bind() {
       return;
     }
     if (typing) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z") {
+      if (crateUndoStack.length) {
+        event.preventDefault();
+        undoCrateDelete().catch(() => {});
+      }
+      return;
+    }
     if (event.code === "Space") {
       event.preventDefault();
       if (!current || event.repeat) return;
@@ -2633,13 +2746,48 @@ async function renderCatalogFiles(node) {
 
 function paintCrateButtons() {
   $("crate-count").textContent = String(crateItemIds.size);
-  for (const btn of document.querySelectorAll("button.crate-add[data-crate-sample]")) {
-    const id = Number(btn.dataset.crateSample);
-    const inCrate = crateItemIds.has(id);
-    btn.classList.toggle("in-crate", inCrate);
-    btn.textContent = inCrate ? "✓ Crate" : "+ Crate";
-    btn.title = inCrate ? "Remove from active crate" : "Add to active crate";
+}
+
+const CRATE_OPEN_KEY = "hoarder-crate-open";
+const crateUndoStack = [];
+let confirmResolver = null;
+
+function askConfirm(title, message) {
+  return new Promise((resolve) => {
+    confirmResolver = resolve;
+    $("confirm-title").textContent = title;
+    $("confirm-message").textContent = message;
+    $("confirm-modal").hidden = false;
+    $("confirm-no").focus();
+  });
+}
+
+function resolveConfirm(answer) {
+  $("confirm-modal").hidden = true;
+  const resolve = confirmResolver;
+  confirmResolver = null;
+  if (resolve) resolve(Boolean(answer));
+}
+
+function initCrateSidebar() {
+  let open = true;
+  try {
+    const saved = localStorage.getItem(CRATE_OPEN_KEY);
+    if (saved === "0") open = false;
+  } catch (_err) {}
+  setCrateSidebarOpen(open, false);
+}
+
+function setCrateSidebarOpen(open, persist = true) {
+  const sidebar = $("crate-sidebar");
+  const btn = $("crate-btn");
+  sidebar.hidden = !open;
+  btn.classList.toggle("on", open);
+  btn.setAttribute("aria-pressed", open ? "true" : "false");
+  if (persist) {
+    try { localStorage.setItem(CRATE_OPEN_KEY, open ? "1" : "0"); } catch (_err) {}
   }
+  if (open) renderCrateSidebar();
 }
 
 async function loadCrates() {
@@ -2653,12 +2801,14 @@ async function loadCrates() {
       crateItems = [];
       crateItemIds = new Set();
       paintCrateButtons();
+      renderCrateSidebar();
       return;
     }
     if (!activeCrateId || !cratesList.some((c) => c.id === activeCrateId)) {
       activeCrateId = cratesList[0].id;
     }
     await loadActiveCrateItems();
+    renderCrateSidebar();
   } catch (_err) {}
 }
 
@@ -2667,6 +2817,7 @@ async function loadActiveCrateItems() {
     crateItems = [];
     crateItemIds = new Set();
     paintCrateButtons();
+    renderCrateSidebar();
     return;
   }
   const res = await fetch(`/api/crates/${activeCrateId}/items`);
@@ -2675,6 +2826,7 @@ async function loadActiveCrateItems() {
   crateItems = Array.isArray(body.items) ? body.items : [];
   crateItemIds = new Set(crateItems.map((i) => i.id));
   paintCrateButtons();
+  renderCrateSidebar();
 }
 
 async function ensureActiveCrate() {
@@ -2691,30 +2843,54 @@ async function ensureActiveCrate() {
   return activeCrateId;
 }
 
-async function toggleCrateItem(sample) {
+async function addSampleToCrate(sample, openSidebar = false) {
+  if (!sample) return;
   const crateId = await ensureActiveCrate();
   if (!crateId) return;
-  const inCrate = crateItemIds.has(sample.id);
-  if (inCrate) {
-    await fetch(`/api/crates/${crateId}/items/${sample.id}`, { method: "DELETE" });
-  } else {
-    await fetch(`/api/crates/${crateId}/items`, {
+  if (!crateItemIds.has(sample.id)) {
+    const res = await fetch(`/api/crates/${crateId}/items`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sample_id: sample.id }),
     });
+    if (res.ok) {
+      crateUndoStack.push({ type: "add-item", crateId, sample });
+      await loadActiveCrateItems();
+      const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
+      $("now-path").textContent = `Added "${sample.name}" to crate. Press ${undoKey} to undo.`;
+    }
+  } else {
+    $("now-path").textContent = `"${sample.name}" is already in this crate.`;
+  }
+  if (openSidebar) setCrateSidebarOpen(true);
+}
+
+async function toggleCrateItem(sample) {
+  const crateId = await ensureActiveCrate();
+  if (!crateId) return;
+  const inCrate = crateItemIds.has(sample.id);
+  const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
+  if (inCrate) {
+    const res = await fetch(`/api/crates/${crateId}/items/${sample.id}`, { method: "DELETE" });
+    if (res.ok) {
+      crateUndoStack.push({ type: "remove-item", crateId, sample });
+      $("now-path").textContent = `Removed "${sample.name}" from crate. Press ${undoKey} to undo.`;
+    }
+  } else {
+    const res = await fetch(`/api/crates/${crateId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sample_id: sample.id }),
+    });
+    if (res.ok) {
+      crateUndoStack.push({ type: "add-item", crateId, sample });
+      $("now-path").textContent = `Added "${sample.name}" to crate. Press ${undoKey} to undo.`;
+    }
   }
   await loadActiveCrateItems();
-  if (!$("crate-modal").hidden) renderCrateModal();
 }
 
-async function openCrateModal() {
-  await loadCrates();
-  renderCrateModal();
-  $("crate-modal").hidden = false;
-}
-
-function renderCrateModal() {
+function renderCrateSidebar() {
   const sel = $("crate-select");
   sel.replaceChildren();
   for (const c of cratesList) {
@@ -2733,7 +2909,7 @@ function renderCrateModal() {
     const empty = document.createElement("li");
     empty.className = "catalog-empty";
     empty.textContent = active
-      ? "Crate is empty. Click + Crate on any sample or VST preset row."
+      ? "Crate is empty. Drag a sample or preset here, or right-click a row."
       : "No crates yet. Enter a name above and click New.";
     list.append(empty);
     return;
@@ -2741,11 +2917,20 @@ function renderCrateModal() {
   for (const item of crateItems) {
     const li = document.createElement("li");
     li.className = "crate-row";
+    li.title = item.path;
+    li.draggable = !nativeDrag;
+    const on = current && current.path === item.path;
+    if (on) li.classList.add("on");
     const playBtn = document.createElement("button");
     playBtn.type = "button";
     playBtn.className = "hit-play";
-    playBtn.textContent = "▶";
-    playBtn.addEventListener("click", () => toggle(item));
+    playBtn.textContent = on && isPlaying() ? "■" : "▶";
+    playBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggle(item);
+    });
+    const body = document.createElement("div");
+    body.className = "crate-row-body";
     const name = document.createElement("span");
     name.className = "crate-row-name";
     name.textContent = item.name;
@@ -2755,20 +2940,42 @@ function renderCrateModal() {
       badge.textContent = "VST";
       name.append(badge);
     }
+    const bits = [];
+    if (item.bpm) bits.push(`${Math.round(item.bpm)} BPM`);
+    if (item.key) bits.push(item.key);
+    const rolesText = (item.roles || []).join(", ");
+    if (rolesText) bits.push(rolesText);
     const meta = document.createElement("span");
     meta.className = "crate-row-meta";
-    meta.textContent = (item.roles || []).join(", ") || (item.is_preset ? "preset" : "sample");
+    meta.textContent = bits.join(" · ") || (item.is_preset ? "preset" : "sample");
+    body.append(name, meta);
     const rm = document.createElement("button");
     rm.type = "button";
-    rm.className = "btn ghost";
+    rm.className = "btn ghost crate-rm";
     rm.textContent = "×";
     rm.title = "Remove from crate";
-    rm.addEventListener("click", async () => {
-      await fetch(`/api/crates/${activeCrateId}/items/${item.id}`, { method: "DELETE" });
+    rm.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const crateId = activeCrateId;
+      await fetch(`/api/crates/${crateId}/items/${item.id}`, { method: "DELETE" });
+      crateUndoStack.push({ type: "remove-item", crateId, sample: item });
       await loadActiveCrateItems();
-      renderCrateModal();
+      const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
+      $("now-path").textContent = `Removed "${item.name}" from crate. Press ${undoKey} to undo.`;
     });
-    li.append(playBtn, name, meta, rm);
+    li.addEventListener("click", () => {
+      if (li.dataset.dragged) {
+        delete li.dataset.dragged;
+        return;
+      }
+      toggle(item);
+    });
+    li.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openFileMenu(item, event.clientX, event.clientY);
+    });
+    bindDrag(li, () => item);
+    li.append(playBtn, body, rm);
     list.append(li);
   }
 }
@@ -2787,13 +2994,91 @@ async function createNewCrate() {
   input.value = "";
   activeCrateId = created.id;
   await loadCrates();
-  renderCrateModal();
+}
+
+async function confirmDeleteActiveCrate() {
+  if (!activeCrateId) return;
+  const active = cratesList.find((c) => c.id === activeCrateId);
+  if (!active) return;
+  const count = crateItems.length;
+  const itemText = count === 1 ? "1 item" : `${count} items`;
+  const ok = await askConfirm(
+    `Delete crate "${active.name}"?`,
+    `This removes the crate (${itemText}) from Hoarder. Audio files on disk are never deleted, and you can press ${isMac ? "⌘Z" : "Ctrl+Z"} to undo.`,
+  );
+  if (ok) await deleteActiveCrate();
 }
 
 async function deleteActiveCrate() {
   if (!activeCrateId) return;
-  await fetch(`/api/crates/${activeCrateId}`, { method: "DELETE" });
+  const active = cratesList.find((c) => c.id === activeCrateId);
+  const snapshot = active ? { type: "delete-crate", name: active.name, items: crateItems.slice() } : null;
+  const res = await fetch(`/api/crates/${activeCrateId}`, { method: "DELETE" });
+  if (!res.ok) return;
+  if (snapshot) crateUndoStack.push(snapshot);
   activeCrateId = null;
   await loadCrates();
-  renderCrateModal();
+  if (snapshot) {
+    const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
+    $("now-path").textContent = `Deleted crate "${snapshot.name}". Press ${undoKey} to undo.`;
+  }
+}
+
+async function undoCrateDelete() {
+  const entry = crateUndoStack.pop();
+  if (!entry) return;
+  if (entry.type === "delete-crate") {
+    let name = entry.name;
+    let res = await fetch("/api/crates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+      name = `${entry.name} (restored)`;
+      res = await fetch("/api/crates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+    }
+    if (!res.ok) return;
+    const created = await res.json();
+    for (const item of entry.items) {
+      await fetch(`/api/crates/${created.id}/items`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sample_id: item.id }),
+      });
+    }
+    activeCrateId = created.id;
+    await loadCrates();
+    setCrateSidebarOpen(true);
+    const count = entry.items.length;
+    const itemText = count === 1 ? "1 item" : `${count} items`;
+    $("now-path").textContent = `Restored crate "${created.name}" (${itemText}).`;
+    return;
+  }
+  if (entry.type === "add-item") {
+    const exists = cratesList.some((c) => c.id === entry.crateId);
+    if (!exists) return;
+    await fetch(`/api/crates/${entry.crateId}/items/${entry.sample.id}`, { method: "DELETE" });
+    activeCrateId = entry.crateId;
+    await loadCrates();
+    $("now-path").textContent = `Undid adding "${entry.sample.name}" to crate.`;
+    return;
+  }
+  if (entry.type === "remove-item") {
+    const exists = cratesList.some((c) => c.id === entry.crateId);
+    if (!exists) return;
+    await fetch(`/api/crates/${entry.crateId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sample_id: entry.sample.id }),
+    });
+    activeCrateId = entry.crateId;
+    await loadCrates();
+    setCrateSidebarOpen(true);
+    $("now-path").textContent = `Restored "${entry.sample.name}" to crate.`;
+  }
 }
