@@ -130,7 +130,7 @@
           <button type="button" data-kind="preset" aria-pressed="false">Presets</button>
         </div>
         <button type="button" class="btn ghost fav-filter" id="fav-filter" aria-pressed="false" title="Show only favorites"><span class="fav-star" aria-hidden="true">★</span> Favorites</button>
-        <button type="button" class="btn ghost crate-btn" id="crate-btn" aria-pressed="true" title="Toggle crate sidebar">Crate <span id="crate-count" class="crate-count">0</span></button>
+        <button type="button" class="btn ghost crate-btn" id="crate-btn" aria-pressed="true" title="Toggle bundle sidebar">Bundle <span id="crate-count" class="crate-count">0</span></button>
       </div>
       <div class="tag-row">
         <span class="tag-label">Sample</span>
@@ -185,16 +185,16 @@
         </ul>
       </section>
 
-      <aside id="crate-sidebar" class="panel crate-sidebar" aria-label="Crate">
+      <aside id="crate-sidebar" class="panel crate-sidebar" aria-label="Bundle">
         <header class="crate-head">
           <div class="crate-head-top">
-            <h2 id="crate-title">Crate</h2>
-            <select id="crate-select" class="crate-select" aria-label="Active crate"></select>
-            <button type="button" class="btn ghost crate-del" id="crate-delete" title="Delete active crate">Del</button>
-            <button type="button" class="catalog-close" id="crate-close" aria-label="Hide crate sidebar" title="Hide crate sidebar">×</button>
+            <h2 id="crate-title">Bundle</h2>
+            <select id="crate-select" class="crate-select" aria-label="Active bundle"></select>
+            <button type="button" class="btn ghost crate-del" id="crate-delete" title="Delete active bundle">Del</button>
+            <button type="button" class="catalog-close" id="crate-close" aria-label="Hide bundle sidebar" title="Hide bundle sidebar">×</button>
           </div>
           <div class="crate-head-new">
-            <input id="crate-new-name" class="crate-new-input" type="text" placeholder="New crate name…" autocomplete="off" />
+            <input id="crate-new-name" class="crate-new-input" type="text" placeholder="New bundle name…" autocomplete="off" />
             <button type="button" class="btn ghost" id="crate-create">New</button>
           </div>
         </header>
@@ -271,7 +271,7 @@
   <div id="file-menu" class="file-menu" hidden>
     <button type="button" id="open-explorer">Open in Explorer</button>
     <button type="button" id="copy-modified">Copy modified</button>
-    <button type="button" id="menu-crate">Add to crate</button>
+    <button type="button" id="menu-crate">Add to bundle</button>
   </div>
   <audio id="audio" preload="auto"></audio>
   <div id="support" class="support" hidden>
@@ -313,7 +313,7 @@
   </div>
   <div id="confirm-modal" class="confirm-modal" hidden>
     <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-      <h2 id="confirm-title">Delete crate?</h2>
+      <h2 id="confirm-title">Delete bundle?</h2>
       <p id="confirm-message" class="confirm-message"></p>
       <div class="confirm-actions">
         <button type="button" class="btn ghost" id="confirm-no">No (N)</button>
@@ -322,6 +322,6 @@
     </div>
   </div>
   <div id="drag-ghost" class="drag-ghost" hidden></div>
-  <script src="/static/app.js?v=59"></script>
+  <script src="/static/app.js?v=60"></script>
 </body>
 </html>

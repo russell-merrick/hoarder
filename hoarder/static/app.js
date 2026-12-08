@@ -1174,7 +1174,7 @@ function openFileMenu(sample, x, y) {
   const crateMenu = $("menu-crate");
   if (crateMenu) {
     crateMenu.hidden = false;
-    crateMenu.textContent = crateItemIds.has(sample.id) ? "Remove from crate" : "Add to crate";
+    crateMenu.textContent = crateItemIds.has(sample.id) ? "Remove from bundle" : "Add to bundle";
   }
   positionFileMenu(x, y);
 }
@@ -1323,7 +1323,7 @@ function setCrateDropHighlight(target) {
 function showDragGhost(sample, x, y, overCrate) {
   const ghost = $("drag-ghost");
   if (!ghost) return;
-  ghost.textContent = overCrate ? `+ Crate: ${sample.name}` : sample.name;
+  ghost.textContent = overCrate ? `+ Bundle: ${sample.name}` : sample.name;
   ghost.classList.toggle("over-crate", Boolean(overCrate));
   ghost.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y + 12)}px)`;
   ghost.hidden = false;
@@ -2834,7 +2834,7 @@ async function ensureActiveCrate() {
   const res = await fetch("/api/crates", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Active Crate" }),
+    body: JSON.stringify({ name: "Active Bundle" }),
   });
   if (!res.ok) return null;
   const created = await res.json();
@@ -2857,10 +2857,10 @@ async function addSampleToCrate(sample, openSidebar = false) {
       crateUndoStack.push({ type: "add-item", crateId, sample });
       await loadActiveCrateItems();
       const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
-      $("now-path").textContent = `Added "${sample.name}" to crate. Press ${undoKey} to undo.`;
+      $("now-path").textContent = `Added "${sample.name}" to bundle. Press ${undoKey} to undo.`;
     }
   } else {
-    $("now-path").textContent = `"${sample.name}" is already in this crate.`;
+    $("now-path").textContent = `"${sample.name}" is already in this bundle.`;
   }
   if (openSidebar) setCrateSidebarOpen(true);
 }
@@ -2874,7 +2874,7 @@ async function toggleCrateItem(sample) {
     const res = await fetch(`/api/crates/${crateId}/items/${sample.id}`, { method: "DELETE" });
     if (res.ok) {
       crateUndoStack.push({ type: "remove-item", crateId, sample });
-      $("now-path").textContent = `Removed "${sample.name}" from crate. Press ${undoKey} to undo.`;
+      $("now-path").textContent = `Removed "${sample.name}" from bundle. Press ${undoKey} to undo.`;
     }
   } else {
     const res = await fetch(`/api/crates/${crateId}/items`, {
@@ -2884,7 +2884,7 @@ async function toggleCrateItem(sample) {
     });
     if (res.ok) {
       crateUndoStack.push({ type: "add-item", crateId, sample });
-      $("now-path").textContent = `Added "${sample.name}" to crate. Press ${undoKey} to undo.`;
+      $("now-path").textContent = `Added "${sample.name}" to bundle. Press ${undoKey} to undo.`;
     }
   }
   await loadActiveCrateItems();
@@ -2909,8 +2909,8 @@ function renderCrateSidebar() {
     const empty = document.createElement("li");
     empty.className = "catalog-empty";
     empty.textContent = active
-      ? "Crate is empty. Drag a sample or preset here, or right-click a row."
-      : "No crates yet. Enter a name above and click New.";
+      ? "Bundle is empty. Drag a sample or preset here, or right-click a row."
+      : "No bundles yet. Enter a name above and click New.";
     list.append(empty);
     return;
   }
@@ -2953,7 +2953,7 @@ function renderCrateSidebar() {
     rm.type = "button";
     rm.className = "btn ghost crate-rm";
     rm.textContent = "×";
-    rm.title = "Remove from crate";
+    rm.title = "Remove from bundle";
     rm.addEventListener("click", async (event) => {
       event.stopPropagation();
       const crateId = activeCrateId;
@@ -2961,7 +2961,7 @@ function renderCrateSidebar() {
       crateUndoStack.push({ type: "remove-item", crateId, sample: item });
       await loadActiveCrateItems();
       const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
-      $("now-path").textContent = `Removed "${item.name}" from crate. Press ${undoKey} to undo.`;
+      $("now-path").textContent = `Removed "${item.name}" from bundle. Press ${undoKey} to undo.`;
     });
     li.addEventListener("click", () => {
       if (li.dataset.dragged) {
@@ -3003,8 +3003,8 @@ async function confirmDeleteActiveCrate() {
   const count = crateItems.length;
   const itemText = count === 1 ? "1 item" : `${count} items`;
   const ok = await askConfirm(
-    `Delete crate "${active.name}"?`,
-    `This removes the crate (${itemText}) from Hoarder. Audio files on disk are never deleted, and you can press ${isMac ? "⌘Z" : "Ctrl+Z"} to undo.`,
+    `Delete bundle "${active.name}"?`,
+    `This removes the bundle (${itemText}) from Hoarder. Audio files on disk are never deleted, and you can press ${isMac ? "⌘Z" : "Ctrl+Z"} to undo.`,
   );
   if (ok) await deleteActiveCrate();
 }
@@ -3020,7 +3020,7 @@ async function deleteActiveCrate() {
   await loadCrates();
   if (snapshot) {
     const undoKey = isMac ? "⌘Z" : "Ctrl+Z";
-    $("now-path").textContent = `Deleted crate "${snapshot.name}". Press ${undoKey} to undo.`;
+    $("now-path").textContent = `Deleted bundle "${snapshot.name}". Press ${undoKey} to undo.`;
   }
 }
 
@@ -3056,7 +3056,7 @@ async function undoCrateDelete() {
     setCrateSidebarOpen(true);
     const count = entry.items.length;
     const itemText = count === 1 ? "1 item" : `${count} items`;
-    $("now-path").textContent = `Restored crate "${created.name}" (${itemText}).`;
+    $("now-path").textContent = `Restored bundle "${created.name}" (${itemText}).`;
     return;
   }
   if (entry.type === "add-item") {
@@ -3065,7 +3065,7 @@ async function undoCrateDelete() {
     await fetch(`/api/crates/${entry.crateId}/items/${entry.sample.id}`, { method: "DELETE" });
     activeCrateId = entry.crateId;
     await loadCrates();
-    $("now-path").textContent = `Undid adding "${entry.sample.name}" to crate.`;
+    $("now-path").textContent = `Undid adding "${entry.sample.name}" to bundle.`;
     return;
   }
   if (entry.type === "remove-item") {
@@ -3079,6 +3079,6 @@ async function undoCrateDelete() {
     activeCrateId = entry.crateId;
     await loadCrates();
     setCrateSidebarOpen(true);
-    $("now-path").textContent = `Restored "${entry.sample.name}" to crate.`;
+    $("now-path").textContent = `Restored "${entry.sample.name}" to bundle.`;
   }
 }
