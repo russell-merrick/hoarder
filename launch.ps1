@@ -33,6 +33,7 @@ if (-not (Test-Hoarder)) {
     }
     $log = Join-Path $env:TEMP "hoarder-launch.log"
     $err = Join-Path $env:TEMP "hoarder-launch.err"
+    $env:PYTHONIOENCODING = "utf-8"
     Start-Process -FilePath $python -ArgumentList "-m","hoarder" -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $err
     $deadline = (Get-Date).AddSeconds(25)
     while ((Get-Date) -lt $deadline -and -not (Test-Hoarder)) {

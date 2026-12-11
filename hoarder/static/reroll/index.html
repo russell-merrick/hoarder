@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>reroll</title>
+  <link rel="icon" href="/static/reroll/favicon.ico?v=1" sizes="any" />
+  <link rel="icon" type="image/png" href="/static/reroll/favicon.png?v=1" />
+  <script>
+    try {
+      if (new URLSearchParams(location.search).get("embed") === "1") {
+        document.documentElement.classList.add("embedded");
+      }
+      var theme = localStorage.getItem("hoarder-theme");
+      if (theme) document.documentElement.dataset.theme = theme;
+      var fontScale = Number(localStorage.getItem("hoarder-font-scale") || localStorage.getItem("reroll-font-scale"));
+      if (fontScale >= 0.8 && fontScale <= 1.6) {
+        document.documentElement.style.setProperty("--font-scale", String(Math.round(fontScale * 10) / 10));
+      }
+    } catch (err) {}
+  </script>
+  <link rel="stylesheet" href="/static/reroll/styles.css?v=bars-4" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <a
+          class="spotify-link"
+          href="https://open.spotify.com/artist/4AdPUZ8ebuKxvWg0TxDALA"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-tip="Russell Merrick on Spotify"
+          aria-label="Russell Merrick on Spotify"
+        >
+          <svg class="spotify-logo" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/>
+          </svg>
+        </a>
+        <div>
+          <h1>reroll</h1>
+          <p class="tagline">By Russell Merrick · Your collection, infinite ideas</p>
+        </div>
+      </div>
+      <div class="topbar-actions"></div>
+    </header>
+
+    <!-- Session controls -->
+    <section class="session" aria-label="Session">
+      <label class="field">
+        <span>BPM</span>
+        <input type="number" id="bpm" value="140" min="60" max="200" step="1" />
+      </label>
+      <label class="field">
+        <span>Key</span>
+        <select id="key">
+          <option>A minor</option>
+          <option>C minor</option>
+          <option selected>F minor</option>
+          <option>G minor</option>
+          <option>D minor</option>
+          <option>E minor</option>
+          <option>A major</option>
+          <option>C major</option>
+          <option>F major</option>
+          <option>G major</option>
+        </select>
+      </label>
+      <label class="field grow" id="style-field">
+        <span>Style</span>
+        <select id="style">
+          <option>No preference</option>
+          <option>Melodic techno</option>
+          <option>Prog house</option>
+          <option>Trance</option>
+          <option selected>Techno</option>
+          <option>Peak-time techno</option>
+          <option>House</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Bars</span>
+        <input type="number" id="bars" value="1" min="1" max="4" step="1" />
+      </label>
+      <div class="field theme-inline" id="theme-panel">
+        <span>Chords</span>
+        <div class="theme-inline-row">
+          <div class="theme-romans" id="theme-romans" aria-label="Progression">
+            <span class="theme-roman empty">—</span>
+          </div>
+          <button
+            type="button"
+            class="icon-btn lock"
+            id="btn-theme-lock"
+            aria-pressed="false"
+            data-tip="Lock chords — Reroll keeps this progression"
+          >🔓</button>
+        </div>
+      </div>
+      <button type="button" class="btn primary big" id="btn-generate" data-tip="Reroll sounds, chords, and bass (unlocked tracks / unlocked theme)">🎲 Reroll</button>
+    </section>
+
+    <!-- Full-width loop waveform + playhead (above Loop) -->
+    <section class="wave-overview" id="wave-overview" aria-label="Loop waveform">
+      <div class="wave-overview-head">
+        <h2>Waveform</h2>
+        <span class="wave-overview-meta" id="wave-meta">Idle · play to build</span>
+      </div>
+      <div class="wave-canvas-wrap">
+        <canvas id="wave-canvas" width="1100" height="96" aria-hidden="true"></canvas>
+      </div>
+    </section>
+
+    <main class="main">
+      <div class="main-left">
+      <!-- Options (inline above loop, not a popup) -->
+      <section class="options-panel" id="options-panel" hidden aria-label="Options">
+        <div class="options-head">
+          <h2>Options</h2>
+          <button type="button" class="btn ghost" id="btn-options-close" data-tip="Hide options">Close</button>
+        </div>
+        <div class="options-group">
+          <div class="options-group-title" data-tip="Sample &amp; Serum folders on disk">Library</div>
+          <div class="options-lib-stats lib-stats" aria-label="Library counts">
+            <div><strong id="stat-samples">—</strong><span>samples</span></div>
+            <div><strong id="stat-serum">—</strong><span>Serum</span></div>
+            <div><strong id="stat-packs">—</strong><span>packs</span></div>
+          </div>
+          <ul class="role-counts" id="role-counts"></ul>
+          <div class="lib-roots" id="lib-roots" hidden aria-hidden="true"></div>
+          <div class="options-lib-actions">
+            <button type="button" class="btn ghost wide" id="btn-library" data-tip="Edit sample &amp; Serum roots, then rescan">📁 Library roots…</button>
+            <button type="button" class="btn ghost wide" id="btn-rescan" data-tip="Re-walk sample &amp; Serum folders and refresh library.db">Rescan</button>
+          </div>
+        </div>
+        <div class="options-group">
+          <div class="options-group-title" data-tip="Tracks created on load / when you apply defaults. Checked = included in the default loop stack.">Default instruments</div>
+          <div class="options-instruments" id="opt-instruments" role="group" aria-label="Default instruments"></div>
+        </div>
+        <div class="options-group">
+          <div class="options-group-title" data-tip="Serum engines, sample filters, and extras">Misc options</div>
+          <div class="options-misc" role="group" aria-label="Misc options">
+            <label class="options-row" data-tip="Include Serum 1 (.fxp) presets when generating or dicing synth tracks">
+              <input type="checkbox" id="opt-serum1" checked />
+              <span class="options-label"><strong>Serum 1</strong></span>
+            </label>
+            <label class="options-row" data-tip="Include Serum 2 (.SerumPreset) presets when generating or dicing synth tracks">
+              <input type="checkbox" id="opt-serum2" checked />
+              <span class="options-label"><strong>Serum 2</strong></span>
+            </label>
+            <label class="options-row" data-tip="Skip stock banks (Serum 1 factory categories, Serum 2 Factory + S1 Presets). Only Splice and User presets remain.">
+              <input type="checkbox" id="opt-filter-factory-serum" />
+              <span class="options-label"><strong>Filter out factory presets</strong></span>
+            </label>
+            <label class="options-row" data-tip="Skip risers, builds/buildups, downlifters, uplifters, drum/snare rolls, sweeps, whooshes">
+              <input type="checkbox" id="opt-filter-risers" checked />
+              <span class="options-label"><strong>Filter out risers/builds</strong></span>
+            </label>
+            <label class="options-row" data-tip="Only pick from starred Hoarder favorites">
+              <input type="checkbox" id="opt-favorites-only" />
+              <span class="options-label"><strong>★ Favorites only</strong></span>
+            </label>
+            <label class="options-row" data-tip="Show Sierra, cats, unicorn, and barrel of monkeys buttons">
+              <input type="checkbox" id="opt-kid-time" />
+              <span class="options-label"><strong>Kid time</strong></span>
+            </label>
+          </div>
+        </div>
+        <div class="options-group">
+          <div class="options-group-title" data-tip="Visual look of the app">Appearance</div>
+          <div class="options-theme-row" data-tip="Color theme for the whole UI">
+            <span class="options-label"><strong>Theme</strong></span>
+            <select id="opt-theme" class="options-theme-select" aria-label="Theme">
+              <option value="dark">Dark</option>
+              <option value="amber">Amber</option>
+              <option value="light">Light</option>
+              <option value="neon">Neon</option>
+              <option value="rainbow">Rainbow</option>
+            </select>
+          </div>
+          <div class="options-theme-row">
+            <span class="options-label"><strong>Font size</strong></span>
+            <div class="font-size-ctrl">
+              <button type="button" id="font-down" aria-label="Smaller font">−</button>
+              <output id="font-size-label">100%</output>
+              <button type="button" id="font-up" aria-label="Larger font">+</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slots -->
+      <section class="slots" aria-label="Loop slots">
+        <div class="section-head">
+          <h2>Loop</h2>
+          <div class="add-track-row">
+            <select id="add-track-type" class="add-track-type" aria-label="New track type" data-tip="Type for the new track">
+              <option value="kick">Kick</option>
+              <option value="clap">Clap</option>
+              <option value="hats">Hats</option>
+              <option value="perc">Perc</option>
+              <option value="fx">FX</option>
+              <option value="vocal">Vocals</option>
+              <option value="lead_audio">Lead (audio)</option>
+              <option value="bass_audio">Bass (audio)</option>
+              <option value="bass" selected>Bass (Serum)</option>
+              <option value="lead">Lead (Serum)</option>
+              <option value="brass">Brass (Serum)</option>
+              <option value="chorus">Chorus (Serum)</option>
+              <option value="pad">Pad (Serum)</option>
+              <option value="guitar">Guitar (Serum)</option>
+              <option value="keys">Keys (Serum)</option>
+              <option value="strings">Strings (Serum)</option>
+              <option value="arp">Arp (Serum)</option>
+              <option value="pluck">Pluck (Serum)</option>
+              <option value="seq">Seq (Serum)</option>
+              <option value="synth">Synth (Serum)</option>
+              <option value="hoover">Hoover (Serum)</option>
+            </select>
+            <button type="button" class="btn add-track-btn" id="btn-add-track" aria-label="Add track" data-tip="Add a track to the stack">
+              <span class="add-track-plus" aria-hidden="true">+</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="slot-list" id="slot-list">
+          <!-- tracks built by app.js -->
+        </div>
+      </section>
+
+      <!-- Stacked MIDI editors (one per open Serum track) -->
+      <div class="midi-editors" id="midi-editors" aria-label="MIDI editors"></div>
+      </div><!-- /.main-left -->
+
+      <!-- Side panel -->
+      <aside class="side">
+        <section class="panel transport">
+          <h2>Preview</h2>
+          <div class="transport-row">
+            <button type="button" class="btn primary" id="btn-play" aria-pressed="false" data-tip="Play / stop loop (Space) · BPM live"><span class="emoji-play" aria-hidden="true">▶</span> Play</button>
+            <button type="button" class="btn ghost" id="btn-options" data-tip="Show or hide options" aria-expanded="false">⚙️ Options</button>
+          </div>
+          <div class="transport-row transport-row-secondary">
+            <button type="button" class="btn ghost" id="btn-save" data-tip="Save this loop as a Hoarder Bundle (tracks + chords + MIDI)">💾 Save Bundle</button>
+            <button type="button" class="btn ghost" id="btn-my-loops" data-tip="Load any Hoarder Bundle or saved Reroll loop">📦 Bundles</button>
+          </div>
+          <div class="kid-time-panel" id="kid-time-panel" hidden>
+            <div class="transport-row">
+              <button type="button" class="btn sierra-btn wide" id="btn-sierra" data-tip="For Sierra 💖">sierra is the best</button>
+            </div>
+            <div class="transport-row">
+              <button type="button" class="btn cats-btn wide" id="btn-cats" data-tip="For Evey &amp; Jasper 🐱">evey and jasper are the cutest, bestest cats ever</button>
+            </div>
+            <div class="transport-row">
+              <button type="button" class="btn unicorn-btn wide" id="btn-unicorn" data-tip="Unicorn magic 🦄">
+                <span class="unicorn-btn-sky" aria-hidden="true">
+                  <span class="unicorn-btn-rainbow"></span>
+                </span>
+                <span class="unicorn-btn-label">unicorn</span>
+              </button>
+            </div>
+            <div class="transport-row">
+              <button type="button" class="btn monkeys-btn wide" id="btn-monkeys" data-tip="10 monkeys in a barrel">
+                <span class="monkeys-btn-bg" aria-hidden="true"></span>
+                <span class="monkeys-btn-label">🐒 barrel of monkeys</span>
+              </button>
+            </div>
+          </div>
+          <div
+            class="status-bar is-idle"
+            id="status-bar"
+            role="status"
+            aria-live="polite"
+            data-tip="Grey idle · green playing · yellow rendering"
+          >
+            <div class="status-bar-track">
+              <div class="status-bar-fill"></div>
+            </div>
+            <span class="status-bar-label" id="status-bar-label">Idle</span>
+          </div>
+          <p class="hint">
+            <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo<br />
+            <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo<br />
+            <kbd>Ctrl</kbd>+<kbd>R</kbd> reroll
+          </p>
+        </section>
+
+        <section class="panel export-panel">
+          <h2>Ableton</h2>
+          <p class="hint" style="margin-bottom:10px">
+            Export bounces <strong>Rubber Band warped audio stems + MIDI</strong>.
+            Drag stems onto <strong>empty space below tracks</strong> in Live for one track per file.
+          </p>
+          <label class="export-als-opt" hidden>
+            <input type="checkbox" id="opt-write-als" />
+            Write .als Live Set
+          </label>
+          <button type="button" class="btn primary wide" id="btn-export-panel" data-tip="Bounce stems + MIDI for Ableton">Export for Ableton</button>
+          <div class="export-drop" id="export-drop" hidden>
+            <div class="export-drop-head">
+              <strong>Ready for Live</strong>
+              <span class="export-drop-meta" id="export-drop-meta"></span>
+            </div>
+            <div class="export-drag-all" id="export-drag-all" title="Select audio stems in Explorer — drop BELOW tracks in Live for one track each">
+              📁 Select audio → drop below tracks in Live
+            </div>
+            <div class="export-als-path" id="export-als-path" hidden></div>
+            <div class="export-chips" id="export-chips"></div>
+            <div class="export-drop-actions">
+              <button type="button" class="btn ghost" id="btn-export-select" data-tip="Open Explorer with all files selected — then drag into Live">Select in Explorer</button>
+              <button type="button" class="btn ghost" id="btn-open-export" data-tip="Open exports/ root folder">Open folder</button>
+              <button type="button" class="btn ghost" id="btn-open-als" hidden data-tip="Open the .als project folder in Explorer">Open .als project</button>
+            </div>
+          </div>
+        </section>
+
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span class="footer-tip" id="tip">Hover a control for help</span>
+      <span id="status">Connecting to backend…</span>
+    </footer>
+  </div>
+
+  <!-- Library roots (defaults + custom folders) -->
+  <dialog id="library-dialog">
+    <form method="dialog" class="dialog-card lib-dialog">
+      <h2>Library roots</h2>
+      <p class="hint">
+        Defaults (Splice + Xfer) always scan. Add extra folders below (one path per line).
+        Google Drive / remote paths work if Windows can open the files. Nothing is uploaded.
+      </p>
+      <div class="lib-defaults" id="lib-defaults">
+        <div class="hint">Built-in defaults</div>
+        <p class="path mono" id="lib-default-sample">—</p>
+        <p class="path mono" id="lib-default-serum1">—</p>
+        <p class="path mono" id="lib-default-serum2">—</p>
+      </div>
+      <label class="field block">
+        <span>Extra sample folders</span>
+        <textarea
+          id="lib-extra-samples"
+          rows="3"
+          spellcheck="false"
+          placeholder="C:\path\to\samples&#10;G:\Other computers\…\samples"
+        ></textarea>
+      </label>
+      <label class="field block">
+        <span>Extra Serum folders (.fxp / .SerumPreset)</span>
+        <textarea
+          id="lib-extra-serum"
+          rows="3"
+          spellcheck="false"
+          placeholder="G:\Other computers\Snowy\music\serum presets"
+        ></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" class="btn ghost" data-tip="Close without scanning">Close</button>
+        <button type="button" class="btn primary" id="dialog-scan" data-tip="Save roots and rescan now">Save &amp; Scan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Name loop before save -->
+  <dialog id="save-dialog">
+    <form method="dialog" class="dialog-card" id="save-form">
+      <h2>Save to Bundle</h2>
+      <p class="hint">Saves tracks, chords, and MIDI into a Hoarder Bundle so it shows up in Browse too.</p>
+      <label class="field block">
+        <span>Name</span>
+        <input type="text" id="save-name" maxlength="80" placeholder="e.g. Fmin techno groove" autocomplete="off" required />
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="save-cancel" data-tip="Cancel save">Cancel</button>
+        <button type="submit" class="btn primary" id="save-confirm" data-tip="Save loop to disk">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Browse / load / delete saved loops -->
+  <dialog id="loops-dialog">
+    <div class="dialog-card dialog-card-wide">
+      <div class="dialog-head">
+        <h2>Bundles &amp; Loops</h2>
+        <button type="button" class="btn ghost" id="loops-close" data-tip="Close">Close</button>
+      </div>
+      <p class="hint">Shared with Hoarder's Bundle sidebar. Loading a Bundle locks its sounds onto tracks so you can play or Reroll around them.</p>
+      <div class="loops-list" id="loops-list" role="list"></div>
+      <p class="loops-empty hint" id="loops-empty" hidden>No bundles yet — drag samples into a Bundle in Browse or click Save Bundle here.</p>
+    </div>
+  </dialog>
+
+  <!-- Sierra celebration -->
+  <dialog id="sierra-dialog" class="sierra-dialog" aria-labelledby="sierra-banner-text">
+    <div class="sierra-card">
+      <div class="sierra-fireworks" id="sierra-fireworks" aria-hidden="true"></div>
+      <div class="sierra-banner">
+        <p id="sierra-banner-text">sierra is the best</p>
+      </div>
+      <p class="sierra-sub">💖 forever &amp; always 💖</p>
+      <button type="button" class="btn primary" id="sierra-close">✨ Close</button>
+    </div>
+  </dialog>
+
+  <!-- Evey & Jasper celebration -->
+  <dialog id="cats-dialog" class="cats-dialog" aria-labelledby="cats-title">
+    <div class="cats-card">
+      <div class="cats-pair" aria-hidden="true">
+        <div class="cat-face cat-orange-eyes">
+          <div class="cat-ear cat-ear-l"></div>
+          <div class="cat-ear cat-ear-r"></div>
+          <div class="cat-head">
+            <div class="cat-eye cat-eye-l"><span></span></div>
+            <div class="cat-eye cat-eye-r"><span></span></div>
+            <div class="cat-nose"></div>
+            <div class="cat-mouth"></div>
+            <div class="cat-whisker cat-w-l1"></div>
+            <div class="cat-whisker cat-w-l2"></div>
+            <div class="cat-whisker cat-w-r1"></div>
+            <div class="cat-whisker cat-w-r2"></div>
+          </div>
+        </div>
+        <div class="cat-face cat-green-eyes">
+          <div class="cat-ear cat-ear-l"></div>
+          <div class="cat-ear cat-ear-r"></div>
+          <div class="cat-head">
+            <div class="cat-eye cat-eye-l"><span></span></div>
+            <div class="cat-eye cat-eye-r"><span class="cat-eye-dot"></span></div>
+            <div class="cat-nose"></div>
+            <div class="cat-mouth"></div>
+            <div class="cat-whisker cat-w-l1"></div>
+            <div class="cat-whisker cat-w-l2"></div>
+            <div class="cat-whisker cat-w-r1"></div>
+            <div class="cat-whisker cat-w-r2"></div>
+          </div>
+        </div>
+      </div>
+      <p id="cats-title" class="cats-title">evey &amp; jasper</p>
+      <p class="cats-sub">the cutest, bestest cats ever 🐱</p>
+      <button type="button" class="btn cats-close-btn" id="cats-close">meow · close</button>
+    </div>
+  </dialog>
+
+  <!-- Unicorn celebration -->
+  <dialog id="unicorn-dialog" class="unicorn-dialog" aria-labelledby="unicorn-title">
+    <div class="unicorn-card">
+      <div class="unicorn-scene" aria-hidden="true">
+        <div class="uni-rainbow-heart" title="rainbow heart"></div>
+        <div class="uni-figure">
+          <div class="uni-mane">
+            <span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div class="uni-horn"></div>
+          <div class="uni-ear uni-ear-l"></div>
+          <div class="uni-ear uni-ear-r"></div>
+          <div class="uni-head">
+            <div class="uni-eye"></div>
+            <div class="uni-snout"></div>
+          </div>
+          <div class="uni-body"></div>
+          <div class="uni-leg uni-leg-1"></div>
+          <div class="uni-leg uni-leg-2"></div>
+          <div class="uni-leg uni-leg-3"></div>
+          <div class="uni-leg uni-leg-4"></div>
+          <div class="uni-tail">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+      <p id="unicorn-title" class="unicorn-title">unicorn</p>
+      <p class="unicorn-sub">rainbow mane · sunset vibes</p>
+      <button type="button" class="btn unicorn-close-btn" id="unicorn-close">✨ Close</button>
+    </div>
+  </dialog>
+
+  <!-- Barrel of monkeys -->
+  <dialog id="monkeys-dialog" class="monkeys-dialog" aria-labelledby="monkeys-title">
+    <div class="monkeys-card">
+      <div class="monkeys-rainforest" aria-hidden="true">
+        <div class="rf-canopy"></div>
+        <div class="rf-vines"></div>
+        <div class="rf-floor"></div>
+      </div>
+      <div class="monkeys-stage" id="monkeys-stage">
+        <div class="barrel" aria-hidden="true">
+          <div class="barrel-lid"></div>
+          <div class="barrel-body">
+            <div class="barrel-band"></div>
+            <div class="barrel-band mid"></div>
+            <div class="barrel-band"></div>
+          </div>
+        </div>
+        <div class="monkey-swarm" id="monkey-swarm"></div>
+      </div>
+      <p id="monkeys-title" class="monkeys-title">barrel of monkeys</p>
+      <p class="monkeys-sub">ten little friends · rainforest edition</p>
+      <button type="button" class="btn monkeys-close-btn" id="monkeys-close">Close</button>
+    </div>
+  </dialog>
+
+  <script src="/static/reroll/midi.js?v=midi-shape"></script>
+  <script src="/static/reroll/harmony.js?v=theme-v1"></script>
+  <script src="/static/reroll/app.js?v=bars-5"></script>
+</body>
+</html>

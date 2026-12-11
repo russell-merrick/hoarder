@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Resampler</title>
+  <link rel="icon" href="/static/favicon.ico?v=1" sizes="any" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=1" />
+  <script>
+    try {
+      if (new URLSearchParams(location.search).get("embed") === "1") {
+        document.documentElement.classList.add("embedded");
+      }
+      var theme = localStorage.getItem("hoarder-theme");
+      if (theme) document.documentElement.dataset.theme = theme;
+      var fontScale = Number(localStorage.getItem("hoarder-font-scale") || localStorage.getItem("resample-font-scale"));
+      if (fontScale >= 0.8 && fontScale <= 1.6) {
+        document.documentElement.style.setProperty("--font-scale", String(Math.round(fontScale * 10) / 10));
+      }
+    } catch (err) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/resample/app.css?v=67" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="led"></span>
+      <h1>RESAMPLER</h1>
+      <span class="dim">by Russell Merrick</span>
+    </div>
+    <div class="top-right">
+      <button type="button" id="options-open" class="ghost">⚙️ options</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel library" id="library">
+      <div class="panel-h">
+        <span>Sample selection</span>
+        <div class="panel-h-right">
+          <span class="dim" id="lib-status">detecting…</span>
+          <button type="button" class="ghost hidden" id="lib-toggle">change sample</button>
+        </div>
+      </div>
+      <div id="lib-body">
+      <div class="lib-row">
+        <label>source
+          <select id="lib-source">
+            <option value="all">Full library</option>
+            <option value="favorites">★ Favorites</option>
+          </select>
+        </label>
+        <label class="grow">search
+          <input id="lib-q" placeholder="ooh, aah, choir, chop, pack name" />
+        </label>
+        <label>kind
+          <select id="lib-kind">
+            <option value="all">all pitched</option>
+            <option value="vocals">vocals</option>
+            <option value="pad">pads / ooh aah / choir</option>
+            <option value="lead">leads / chops / adlibs</option>
+            <option value="bass">bass loops</option>
+            <option value="synth">synth loops</option>
+            <option value="any">any sample</option>
+          </select>
+        </label>
+        <button type="button" id="lib-search">🔍 search</button>
+        <input type="file" id="file" accept="audio/*,.wav,.aiff,.aif,.mp3,.flac" hidden />
+        <button type="button" class="ghost" id="browse">browse</button>
+      </div>
+      <div class="lib-deck">
+        <audio id="lib-player"></audio>
+        <div class="lib-scrub" id="lib-scrub" title="seek">
+          <div class="lib-fill" id="lib-fill"></div>
+        </div>
+        <span class="dim" id="lib-now">0:00</span>
+      </div>
+      <ul id="lib-hits"></ul>
+      </div>
+    </section>
+
+    <section class="panel embed-empty embed-only" id="embed-empty">
+      <div class="embed-empty-inner">
+        <h2>Pick a sample to resample</h2>
+        <p class="dim">Choose any audio sample in Browse and click <strong>✂️ Resample</strong> (or right-click → Open in Resampler), or grab a random pitched sample from your library.</p>
+        <div class="embed-empty-actions">
+          <button type="button" id="embed-go-browse" class="play">Browse library</button>
+          <button type="button" id="embed-random-sample">🎲 random sample</button>
+          <button type="button" id="embed-open-file" class="ghost">📂 open file</button>
+        </div>
+        <p class="dim embed-empty-hint" id="embed-empty-status"></p>
+      </div>
+    </section>
+
+    <section class="workspace hidden" id="workspace">
+      <div class="panel deck">
+        <div class="panel-h">
+          <span class="dim" id="status">load a sample</span>
+          <div class="panel-h-right">
+            <button type="button" id="embed-browse" class="ghost embed-only" title="Pick another sample in Browse">Browse</button>
+            <button type="button" id="embed-random" class="ghost embed-only" title="Load a random pitched sample from Hoarder">🎲 random</button>
+            <button type="button" id="embed-file" class="ghost embed-only" title="Open a local audio file">📂 file</button>
+            <button type="button" id="embed-options-open" class="ghost embed-only">⚙️ options</button>
+          </div>
+        </div>
+        <div class="transport">
+          <div class="transport-row">
+            <button type="button" id="resample" class="play resample"><span class="ico" aria-hidden="true">✂️</span> resample</button>
+            <button type="button" id="play" class="play">▶ play</button>
+            <label class="bpm-lab">bpm
+              <span class="num-wrap">
+                <input id="bpm" type="number" min="60" max="220" step="1" value="128" />
+                <span class="num-nudges">
+                  <button type="button" data-nudge="bpm" data-dir="1" tabindex="-1" aria-label="bpm up">▲</button>
+                  <button type="button" data-nudge="bpm" data-dir="-1" tabindex="-1" aria-label="bpm down">▼</button>
+                </span>
+              </span>
+            </label>
+            <span id="src-name" class="dim"></span>
+            <label class="key-lab">key
+              <select id="key-root"></select>
+              <select id="key-mode"></select>
+            </label>
+            <label class="check">reverse
+              <input type="checkbox" id="reverse" />
+            </label>
+            <label class="check" title="Play the file past the note end, for the full step">through
+              <input type="checkbox" id="through" />
+            </label>
+            <label class="check" title="Rubber Band formant-preserved pitch shift (keeps tempo & vowel)">real pitch
+              <input type="checkbox" id="real-pitch" checked />
+            </label>
+            <label class="swing-lab">swing
+              <input id="swing" type="range" min="0" max="66" step="1" value="0" />
+              <strong id="swing-val">0%</strong>
+            </label>
+          </div>
+          <div class="transport-row">
+            <button type="button" id="export" class="ghost">💾 export wav</button>
+            <label class="bpm-lab">export
+              <span class="num-wrap">
+                <input id="bars" type="number" min="1" max="32" step="1" value="4" title="bars to bounce" />
+                <span class="num-nudges">
+                  <button type="button" data-nudge="bars" data-dir="1" tabindex="-1" aria-label="export bars up">▲</button>
+                  <button type="button" data-nudge="bars" data-dir="-1" tabindex="-1" aria-label="export bars down">▼</button>
+                </span>
+              </span>
+            </label>
+            <button type="button" id="drag-live" class="ghost drag-live" draggable="true">↕ drag to Live</button>
+            <button type="button" id="copy-wav" class="ghost" title="Copy bounced WAV to clipboard">📋 copy</button>
+            <button type="button" id="save-bundle" class="ghost" title="Bounce, index into library, and add to active Bundle">📦 to bundle</button>
+            <button type="button" id="send-reroll" class="ghost" title="Bounce and send directly to Reroll">🎲 to reroll</button>
+            <button type="button" id="play-link" class="ghost hidden" title="Audition bounced loop through Hoarder Link">🔗 link</button>
+          </div>
+        </div>
+        <div class="note-row" id="note-row"></div>
+        <canvas id="wave" class="wave" height="64" title="amber band = clip width / offset window"></canvas>
+        <div class="kit-row">
+          <input id="kit-name" placeholder="kit name" />
+          <button type="button" class="ghost" id="kit-save">💾 save kit</button>
+          <select id="kit-list"></select>
+          <button type="button" class="ghost" id="kit-load">load</button>
+          <button type="button" class="ghost" id="kit-delete">delete</button>
+        </div>
+
+        <div class="viz">
+          <div class="viz-help">
+            <button type="button" class="help" aria-label="Control star help">?</button>
+            <p class="tip">Drag a point along its axis. NOTE LENGTH is how long each step is (half notes to 32nds). PATTERN is the idea: lock, leap, reverse, ping-pong, call/response. CLIP WIDTH and OFFSET pick which bars of the sample you steal notes from. PITCH stays in the detected key. DENSITY is how many steps fire — 100% is the full loop, 50% a random half, 10% one random hit. Resample picks a new set. Ctrl+click or double-click a dot to lock it so Resample will not change it.</p>
+          </div>
+          <canvas id="helm" width="720" height="380"></canvas>
+        </div>
+
+        <div class="seq-panel">
+          <div class="panel-h">
+            <span>🔁 the loop</span>
+            <span class="dim" id="loop-label">click a cell · drag a note to extend · % row is chance</span>
+          </div>
+          <label class="key-lab">loop length
+            <select id="loop-bars">
+              <option value="1" selected>1 bar</option>
+              <option value="2">2 bars</option>
+              <option value="4">4 bars</option>
+            </select>
+          </label>
+          <p class="hint-line" id="loop-explain">
+            Clip width / offset = which notes you can use. Loop length = how long the idea repeats.
+            Density (Resample / the control star) picks how many steps actually fire; the rest stay silent.
+            Click an active note to turn that step off and lower density. Click it again to bring it back.
+            Drag a note right to hold it across steps — the sample plays through instead of retriggering.
+            The % row is extra chance on the steps that remain.
+          </p>
+          <div id="seq-grid"></div>
+        </div>
+
+        <div class="viz">
+          <div class="viz-help">
+            <button type="button" class="help" aria-label="Map help">?</button>
+            <p class="tip">Melody map — visual only. Angle is pitch class (C at the top). Radius is time in the sample — center is the start, edge is the end. Dashed rings are your clip width / offset window. The path and highlighted star follow the loop; they do not edit it.</p>
+          </div>
+          <canvas id="star" width="720" height="440"></canvas>
+        </div>
+
+        <details class="sliders">
+          <summary>🎚️ sliders</summary>
+        <label class="fader">
+          <span class="fader-h"><span>note length</span><strong id="speed-val">16th</strong></span>
+          <input id="speed" type="range" min="0" max="4" step="1" value="3" />
+          <span class="ticks" id="speed-ticks">
+            <i>1/2</i><i>1/4</i><i>1/8</i><i>1/16</i><i>1/32</i>
+          </span>
+        </label>
+
+        <label class="fader">
+          <span class="fader-h"><span>pattern</span><strong id="pattern-val">lock</strong></span>
+          <input id="pattern" type="range" min="0" max="7" step="1" value="0" />
+          <span class="ticks" id="pattern-ticks">
+            <i>lock</i><i>jump</i><i>leap</i><i>hold</i><i>rev</i><i>ping</i><i>scat</i><i>call</i>
+          </span>
+        </label>
+
+        <label class="fader">
+          <span class="fader-h"><span>clip width</span><strong id="len-val">2 bars</strong></span>
+          <input id="length" type="range" min="0" max="3" step="1" value="1" />
+          <span class="ticks"><i>1</i><i>2</i><i>4</i><i>8</i></span>
+        </label>
+
+        <label class="fader">
+          <span class="fader-h"><span>offset</span><strong id="off-val">bar 1</strong></span>
+          <input id="offset" type="range" min="0" max="8" step="1" value="0" />
+          <span class="ticks" id="offset-ticks"><i>0</i></span>
+        </label>
+
+        <label class="fader">
+          <span class="fader-h"><span>pitch</span><strong id="pitch-val">0 · in key</strong></span>
+          <input id="pitch" type="range" min="0" max="12" step="1" value="6" />
+          <span class="hint-line" id="pitch-hint">only scale tones from the detected key</span>
+        </label>
+
+        <label class="fader">
+          <span class="fader-h"><span>density</span><strong id="density-val">100%</strong></span>
+          <input id="density" type="range" min="1" max="10" step="1" value="10" />
+          <span class="ticks"><i>10</i><i></i><i></i><i></i><i>50</i><i></i><i></i><i></i><i></i><i>100</i></span>
+        </label>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <div id="options" class="modal hidden" aria-hidden="true">
+    <div class="modal-card">
+      <div class="panel-h">
+        <span>⚙️ options</span>
+        <button type="button" class="ghost" id="options-close">✕ close</button>
+      </div>
+      <label>theme
+        <select id="opt-theme">
+          <option value="dark">🌙 dark</option>
+          <option value="amber">🟠 amber</option>
+          <option value="light">☀️ light</option>
+          <option value="neon">⚡ neon</option>
+          <option value="rainbow">🌈 rainbow</option>
+          <option value="pink">💗 pink</option>
+          <option value="pink2">💗 neon pink</option>
+        </select>
+      </label>
+      <label>font size
+        <span class="font-size-ctrl">
+          <button type="button" id="font-down" aria-label="Smaller font">−</button>
+          <output id="font-size-label">100%</output>
+          <button type="button" id="font-up" aria-label="Larger font">+</button>
+        </span>
+      </label>
+      <label>default bpm
+        <input id="opt-bpm" type="number" min="60" max="220" step="1" value="128" />
+      </label>
+      <label>default loop length
+        <select id="opt-loop">
+          <option value="1">1 bar</option>
+          <option value="2">2 bars</option>
+          <option value="4">4 bars</option>
+        </select>
+      </label>
+      <label class="check">auto-resample on load
+        <input type="checkbox" id="opt-auto-resample" />
+      </label>
+      <label class="check" title="Allow 8th- and 16th-triplet speeds. Off keeps Resample and the speed control in 4/4.">
+        triplets
+        <input type="checkbox" id="opt-triplets" />
+      </label>
+      <button type="button" id="fun-mode" class="fun-mode">FUN MODE!!!</button>
+      <div id="fun-toys" class="fun-toys hidden">
+        <button type="button" id="creeper-hiss" class="creeper-btn">creeper hiss</button>
+        <button type="button" id="cats-best" class="cats-btn">CATS ARE THE BEST!!!!</button>
+      </div>
+      <p class="hint-line">Saved in this browser. Theme applies immediately.</p>
+    </div>
+  </div>
+
+  <footer>
+    <p>Space play/stop · Ctrl+R resample · Ctrl+Z undo</p>
+  </footer>
+  <div id="pink-flash" class="pink-flash hidden" aria-hidden="true">
+    <canvas id="pink-fireworks"></canvas>
+  </div>
+  <div id="creeper-boom" class="creeper-boom hidden" aria-hidden="true">
+    <!-- Creeper: Xbox México / CC BY 3.0, Wikimedia File:Minecraft Creeper (Crop).png -->
+    <img src="/static/resample/creeper.png?v=2" alt="ssss…" id="creeper-pic" />
+  </div>
+  <div id="cats-boom" class="cats-boom hidden" aria-hidden="true">
+    <canvas id="cats-fireworks" class="cats-fireworks"></canvas>
+    <button type="button" id="cats-close" class="cats-close">close</button>
+    <div class="cat-faces">
+      <figure class="cat-card">
+      <svg class="cat-face" viewBox="0 0 120 130" aria-label="black cat, green eyes">
+        <polygon points="18,52 28,8 52,42" fill="#111214"/>
+        <polygon points="102,52 92,8 68,42" fill="#111214"/>
+        <polygon points="26,42 30,18 44,40" fill="#2a1c18"/>
+        <polygon points="94,42 90,18 76,40" fill="#2a1c18"/>
+        <ellipse cx="60" cy="72" rx="44" ry="42" fill="#111214"/>
+        <ellipse cx="42" cy="70" rx="11" ry="13" fill="#3dcc4a"/>
+        <ellipse cx="78" cy="70" rx="11" ry="13" fill="#3dcc4a"/>
+        <ellipse cx="42" cy="71" rx="3.2" ry="8" fill="#0a0b0a"/>
+        <ellipse cx="78" cy="71" rx="3.2" ry="8" fill="#0a0b0a"/>
+        <circle cx="84" cy="64" r="2.4" fill="#8b5a2b"/>
+        <polygon points="60,84 54,92 66,92" fill="#3a2a28"/>
+        <path d="M50 100 Q60 108 70 100" fill="none" stroke="#2a1c18" stroke-width="2"/>
+        <g fill="none" stroke="#e8e2d6" stroke-width="1.6" stroke-linecap="round">
+          <path d="M22 82 L4 76"/>
+          <path d="M20 88 L2 90"/>
+          <path d="M22 94 L6 102"/>
+          <path d="M98 82 L116 76"/>
+          <path d="M100 88 L118 90"/>
+          <path d="M98 94 L114 102"/>
+        </g>
+      </svg>
+      <figcaption class="cat-name">EVEY!!!</figcaption>
+      </figure>
+      <figure class="cat-card">
+      <svg class="cat-face" viewBox="0 0 120 130" aria-label="black cat, orange eyes">
+        <polygon points="18,52 28,8 52,42" fill="#111214"/>
+        <polygon points="102,52 92,8 68,42" fill="#111214"/>
+        <polygon points="26,42 30,18 44,40" fill="#2a1c18"/>
+        <polygon points="94,42 90,18 76,40" fill="#2a1c18"/>
+        <ellipse cx="60" cy="72" rx="44" ry="42" fill="#111214"/>
+        <ellipse cx="42" cy="70" rx="11" ry="13" fill="#e07a1a"/>
+        <ellipse cx="78" cy="70" rx="11" ry="13" fill="#e07a1a"/>
+        <ellipse cx="42" cy="71" rx="3.2" ry="8" fill="#0a0b0a"/>
+        <ellipse cx="78" cy="71" rx="3.2" ry="8" fill="#0a0b0a"/>
+        <polygon points="60,84 54,92 66,92" fill="#3a2a28"/>
+        <path d="M50 100 Q60 108 70 100" fill="none" stroke="#2a1c18" stroke-width="2"/>
+        <g fill="none" stroke="#e8e2d6" stroke-width="1.6" stroke-linecap="round">
+          <path d="M22 82 L4 76"/>
+          <path d="M20 88 L2 90"/>
+          <path d="M22 94 L6 102"/>
+          <path d="M98 82 L116 76"/>
+          <path d="M100 88 L118 90"/>
+          <path d="M98 94 L114 102"/>
+        </g>
+      </svg>
+      <figcaption class="cat-name">JASPER!!!</figcaption>
+      </figure>
+    </div>
+  </div>
+  <script src="/static/resample/live.js?v=58"></script>
+  <script src="/static/resample/viz.js?v=56"></script>
+  <script src="/static/resample/app.js?v=68"></script>
+</body>
+</html>

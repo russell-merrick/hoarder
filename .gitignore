@@ -2,6 +2,8 @@ library.db
 roots.json
 library.db-wal
 library.db-shm
+bounces/
+hoarder/reroll/serum_host/cache/
 __pycache__/
 .pytest_cache/
 *.pyc

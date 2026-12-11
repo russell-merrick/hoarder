@@ -1,5 +1,14 @@
 fastapi>=0.115
 uvicorn[standard]>=0.32
+python-multipart>=0.0.9
 mutagen>=1.47
 httpx>=0.27
 websockets>=13
+numpy>=1.26
+scipy>=1.12
+soundfile>=0.12
+mido>=1.3.2
+# Optional:
+# librosa>=0.10          # pYIN/CQT analyzer (pure-NumPy YIN fallback built in)
+# dawdreamer             # Serum 1/2 offline bounce (Python 3.12)
+# serum2-preset-loader   # Serum 2 .SerumPreset support

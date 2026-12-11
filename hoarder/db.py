@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from hoarder import genres as genre_rules
 from hoarder import keys as key_rules
 from hoarder import livebpm as bpm_rules
 from hoarder import roles as role_rules
+from hoarder import serum_meta as serum_rules
 from hoarder.genres import GENRE_ORDER
 from hoarder.genres import classify as classify_genres
 from hoarder.genres import decode as decode_genres
@@ -18,11 +20,18 @@ from hoarder.genres import encode as encode_genres
 from hoarder.genres import known_genres
 from hoarder.keys import parse_key, spellings
 from hoarder.livebpm import parse_bpm
+from hoarder.probe import probe
 from hoarder.roles import ROLE_ORDER
 from hoarder.roles import classify as classify_roles
 from hoarder.roles import decode as decode_roles
 from hoarder.roles import encode as encode_roles
 from hoarder.roles import known_roles
+from hoarder.serum_meta import (
+    classify_serum_category,
+    classify_serum_origin,
+    enrich_serum_roles,
+    is_serum_ext,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
@@ -48,7 +57,9 @@ CREATE TABLE IF NOT EXISTS samples (
   musical_key TEXT NOT NULL DEFAULT '',
   bpm REAL,
   dupe INTEGER NOT NULL DEFAULT 0,
-  favorite INTEGER NOT NULL DEFAULT 0
+  favorite INTEGER NOT NULL DEFAULT 0,
+  preset_category TEXT NOT NULL DEFAULT '',
+  preset_origin TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -62,13 +73,21 @@ CREATE TABLE IF NOT EXISTS excluded_folders (
 CREATE TABLE IF NOT EXISTS crates (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  session_json TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS crate_items (
   crate_id INTEGER NOT NULL REFERENCES crates(id) ON DELETE CASCADE,
   sample_id INTEGER NOT NULL REFERENCES samples(id) ON DELETE CASCADE,
   added_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (crate_id, sample_id)
+);
+CREATE TABLE IF NOT EXISTS kits (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  data_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_samples_root ON samples(root);
 CREATE INDEX IF NOT EXISTS idx_samples_pack ON samples(pack);
@@ -116,7 +135,8 @@ TYPE_EXTS = {
     "flac": (".flac",),
     "mp3": (".mp3",),
     "ogg": (".ogg", ".opus"),
-    "preset": (".vstpreset", ".adv"),
+    "preset": (".vstpreset", ".adv", ".fxp", ".serumpreset"),
+    "serum": (".fxp", ".serumpreset"),
     "sample": (
         ".wav",
         ".aif",
@@ -158,9 +178,14 @@ def init_db(db_path: Path) -> None:
             conn.execute("ALTER TABLE samples ADD COLUMN dupe INTEGER NOT NULL DEFAULT 0")
         if "favorite" not in cols:
             conn.execute("ALTER TABLE samples ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
-        for column in ("role_add", "role_remove", "genre_add", "genre_remove"):
+        for column in ("role_add", "role_remove", "genre_add", "genre_remove", "preset_category", "preset_origin"):
             if column not in cols:
                 conn.execute(f"ALTER TABLE samples ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+        crate_cols = {row[1] for row in conn.execute("PRAGMA table_info(crates)")}
+        if "session_json" not in crate_cols:
+            conn.execute("ALTER TABLE crates ADD COLUMN session_json TEXT NOT NULL DEFAULT ''")
+        if "updated_at" not in crate_cols:
+            conn.execute("ALTER TABLE crates ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
         conn.executescript(LATE_INDEXES)
         conn.commit()
     finally:
@@ -179,12 +204,19 @@ def backfill_roles(db_path: Path) -> None:
         row = conn.execute("SELECT value FROM meta WHERE key = 'rules'").fetchone()
         if row is not None and row["value"] == stamp:
             return
-        rows = conn.execute("SELECT id, name, pack, folder FROM samples").fetchall()
+        rows = conn.execute("SELECT id, path, ext, name, pack, folder FROM samples").fetchall()
         conn.executemany(
-            "UPDATE samples SET roles = ?, genres = ?, musical_key = ?, bpm = ? WHERE id = ?",
+            "UPDATE samples SET roles = ?, genres = ?, musical_key = ?, bpm = ?, "
+            "preset_category = ?, preset_origin = ? WHERE id = ?",
             [
                 (
-                    *_derived(row["name"], row["pack"], row["folder"]).values(),
+                    *_derived(
+                        row["name"],
+                        row["pack"],
+                        row["folder"],
+                        ext=row["ext"],
+                        path=row["path"],
+                    ).values(),
                     row["id"],
                 )
                 for row in rows
@@ -204,18 +236,37 @@ def backfill_roles(db_path: Path) -> None:
 def _rules_stamp() -> str:
     """Changes whenever a tag, key or tempo rule changes."""
     digest = hashlib.sha1()
-    for module in (role_rules, genre_rules, key_rules, bpm_rules):
+    for module in (role_rules, genre_rules, key_rules, bpm_rules, serum_rules):
         digest.update(Path(module.__file__).read_bytes())
     return digest.hexdigest()
 
 
-def _derived(name: str, pack: str, folder: str) -> dict[str, Any]:
+def _derived(
+    name: str,
+    pack: str,
+    folder: str,
+    *,
+    ext: str = "",
+    path: str = "",
+) -> dict[str, Any]:
     """Columns worked out from the name and folder. Order matches backfill's UPDATE."""
+    roles = classify_roles(name, folder)
+    genres = classify_genres(pack, folder)
+    musical_key = parse_key(name, folder)
+    bpm = parse_bpm(name, folder)
+    preset_category = ""
+    preset_origin = ""
+    if is_serum_ext(ext):
+        preset_category = classify_serum_category(name, folder, path=path, roles_encoded=roles)
+        preset_origin = classify_serum_origin(ext, pack, folder, path=path)
+        roles = enrich_serum_roles(roles, preset_category)
     return {
-        "roles": classify_roles(name, folder),
-        "genres": classify_genres(pack, folder),
-        "musical_key": parse_key(name, folder),
-        "bpm": parse_bpm(name, folder),
+        "roles": roles,
+        "genres": genres,
+        "musical_key": musical_key,
+        "bpm": bpm,
+        "preset_category": preset_category,
+        "preset_origin": preset_origin,
     }
 
 
@@ -251,7 +302,13 @@ def upsert_many(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
     prepared = []
     for row in rows:
         item = dict(row)
-        derived = _derived(str(item.get("name") or ""), str(item.get("pack") or ""), str(item.get("folder") or ""))
+        derived = _derived(
+            str(item.get("name") or ""),
+            str(item.get("pack") or ""),
+            str(item.get("folder") or ""),
+            ext=str(item.get("ext") or ""),
+            path=str(item.get("path") or ""),
+        )
         for column, value in derived.items():
             if item.get(column) is None:
                 item[column] = value
@@ -260,10 +317,12 @@ def upsert_many(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
         """
         INSERT INTO samples (
           path, name, ext, root, pack, folder, size, mtime,
-          duration, sample_rate, channels, bit_depth, roles, genres, musical_key, bpm
+          duration, sample_rate, channels, bit_depth, roles, genres, musical_key, bpm,
+          preset_category, preset_origin
         ) VALUES (
           :path, :name, :ext, :root, :pack, :folder, :size, :mtime,
-          :duration, :sample_rate, :channels, :bit_depth, :roles, :genres, :musical_key, :bpm
+          :duration, :sample_rate, :channels, :bit_depth, :roles, :genres, :musical_key, :bpm,
+          :preset_category, :preset_origin
         )
         ON CONFLICT(path) DO UPDATE SET
           name=excluded.name,
@@ -280,7 +339,9 @@ def upsert_many(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
           roles=excluded.roles,
           genres=excluded.genres,
           musical_key=excluded.musical_key,
-          bpm=excluded.bpm
+          bpm=excluded.bpm,
+          preset_category=excluded.preset_category,
+          preset_origin=excluded.preset_origin
         """,
         prepared,
     )
@@ -367,6 +428,75 @@ def set_sample_favorite(
 
 def get_sample(conn: sqlite3.Connection, sample_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM samples WHERE id = ?", (sample_id,)).fetchone()
+
+
+def get_sample_by_path(conn: sqlite3.Connection, path: str | Path) -> sqlite3.Row | None:
+    text = str(path)
+    row = conn.execute("SELECT * FROM samples WHERE path = ?", (text,)).fetchone()
+    if row is not None:
+        return row
+    try:
+        resolved = str(Path(path).resolve())
+    except OSError:
+        resolved = text
+    row = conn.execute("SELECT * FROM samples WHERE path = ? COLLATE NOCASE", (resolved,)).fetchone()
+    return row
+
+
+def index_single_file(
+    conn: sqlite3.Connection,
+    file_path: Path,
+    *,
+    root_id: str,
+    root_path: Path,
+    pack: str | None = None,
+    folder: str | None = None,
+    extra_roles: list[str] | None = None,
+    musical_key: str | None = None,
+    bpm: float | None = None,
+) -> sqlite3.Row:
+    """Insert or refresh one audio file in the catalog (e.g., a fresh Resampler bounce)."""
+    resolved = file_path.resolve()
+    stat = resolved.stat()
+    meta = probe(resolved)
+    if pack is None or folder is None:
+        try:
+            rel = resolved.parent.relative_to(root_path.resolve())
+            parts = [p for p in rel.parts if p not in {".", ""}]
+            pack = pack or (parts[0] if parts else "Bounces")
+            folder = folder if folder is not None else ("/".join(parts) if parts else "")
+        except ValueError:
+            pack = pack or "Bounces"
+            folder = folder or ""
+    derived = _derived(resolved.name, pack, folder, ext=resolved.suffix.lower(), path=str(resolved))
+    roles_list = decode_roles(derived["roles"])
+    for role in extra_roles or []:
+        if role not in roles_list:
+            roles_list.append(role)
+    row_data: dict[str, Any] = {
+        "path": str(resolved),
+        "name": resolved.name,
+        "ext": resolved.suffix.lower(),
+        "root": root_id,
+        "pack": pack,
+        "folder": folder,
+        "size": stat.st_size,
+        "mtime": stat.st_mtime,
+        "duration": meta.duration,
+        "sample_rate": meta.sample_rate,
+        "channels": meta.channels,
+        "bit_depth": meta.bit_depth,
+        "roles": encode_roles(roles_list),
+        "genres": derived["genres"],
+        "musical_key": musical_key if musical_key is not None else derived["musical_key"],
+        "bpm": bpm if bpm is not None else derived["bpm"],
+        "preset_category": derived["preset_category"],
+        "preset_origin": derived["preset_origin"],
+    }
+    upsert_many(conn, [row_data])
+    saved = get_sample_by_path(conn, resolved)
+    assert saved is not None
+    return saved
 
 
 EXCLUDED_CLAUSE = """NOT EXISTS (
@@ -639,7 +769,8 @@ def catalog_folder_samples(
         f"""
         SELECT id, name, ext, root, pack, folder, path, size, duration,
                sample_rate, channels, bit_depth, roles, genres,
-               role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite
+               role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite,
+               preset_category, preset_origin
         FROM samples
         WHERE root = ? AND replace(folder, '\\', '/') = ? AND {q_where}
         ORDER BY name COLLATE NOCASE ASC
@@ -713,7 +844,8 @@ def query_samples(
         f"""
         SELECT id, name, ext, root, pack, folder, path, size, duration,
                sample_rate, channels, bit_depth, roles, genres,
-               role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite
+               role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite,
+               preset_category, preset_origin
         FROM samples
         WHERE {where}
         ORDER BY {order}
@@ -765,7 +897,8 @@ def random_sample(
     cols = (
         "id, name, ext, root, pack, folder, path, size, duration, "
         "sample_rate, channels, bit_depth, roles, genres, "
-        "role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite"
+        "role_add, role_remove, genre_add, genre_remove, musical_key, bpm, favorite, "
+        "preset_category, preset_origin"
     )
     if exclude_id is not None:
         row = conn.execute(
@@ -864,22 +997,157 @@ def row_dict(row: sqlite3.Row) -> dict[str, Any]:
 def list_crates(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
-        SELECT c.id, c.name, c.created_at, COUNT(ci.sample_id) AS count
+        SELECT c.id, c.name, c.created_at, c.session_json, c.updated_at,
+               COUNT(ci.sample_id) AS count
         FROM crates c
         LEFT JOIN crate_items ci ON ci.crate_id = c.id
         GROUP BY c.id
         ORDER BY c.name COLLATE NOCASE ASC
         """
     ).fetchall()
-    return [
-        {
-            "id": int(row["id"]),
-            "name": row["name"],
-            "created_at": row["created_at"],
-            "count": int(row["count"]),
-        }
-        for row in rows
-    ]
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        raw_session = row["session_json"] or ""
+        meta: dict[str, Any] = {}
+        if raw_session:
+            try:
+                parsed = json.loads(raw_session)
+                if isinstance(parsed, dict):
+                    meta = {
+                        "bpm": parsed.get("bpm"),
+                        "key": parsed.get("key"),
+                        "style": parsed.get("style"),
+                        "bars": parsed.get("bars"),
+                        "track_count": len(parsed.get("track_order") or []),
+                        "has_progression": bool(parsed.get("progression")),
+                    }
+            except json.JSONDecodeError:
+                pass
+        out.append(
+            {
+                "id": int(row["id"]),
+                "name": row["name"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"] or row["created_at"],
+                "count": int(row["count"]),
+                "has_session": bool(raw_session),
+                "session_meta": meta,
+            }
+        )
+    return out
+
+
+def get_crate(conn: sqlite3.Connection, crate_id: int) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT id, name, created_at, session_json, updated_at FROM crates WHERE id = ?",
+        (int(crate_id),),
+    ).fetchone()
+    if row is None:
+        return None
+    session = None
+    if row["session_json"]:
+        try:
+            parsed = json.loads(row["session_json"])
+            if isinstance(parsed, dict):
+                session = parsed
+        except json.JSONDecodeError:
+            session = None
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"] or row["created_at"],
+        "session": session,
+    }
+
+
+def set_crate_session(
+    conn: sqlite3.Connection,
+    crate_id: int,
+    session: dict[str, Any],
+    *,
+    sync_paths: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Attach a Reroll session to a Bundle and optionally sync its catalog items."""
+    row = conn.execute("SELECT id, name FROM crates WHERE id = ?", (int(crate_id),)).fetchone()
+    if row is None:
+        return None
+    payload = json.dumps(session, ensure_ascii=False)
+    conn.execute(
+        "UPDATE crates SET session_json = ?, updated_at = datetime('now') WHERE id = ?",
+        (payload, int(crate_id)),
+    )
+    if sync_paths is not None:
+        ids: list[int] = []
+        seen: set[int] = set()
+        for raw_path in sync_paths:
+            if not raw_path:
+                continue
+            sample = get_sample_by_path(conn, raw_path)
+            if sample is not None:
+                sid = int(sample["id"])
+                if sid not in seen:
+                    seen.add(sid)
+                    ids.append(sid)
+        for sid in ids:
+            conn.execute(
+                "INSERT OR IGNORE INTO crate_items (crate_id, sample_id) VALUES (?, ?)",
+                (int(crate_id), sid),
+            )
+    conn.commit()
+    return get_crate(conn, crate_id)
+
+
+def list_kits(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, name, data_json, updated_at FROM kits ORDER BY name COLLATE NOCASE ASC"
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            data = json.loads(row["data_json"])
+        except json.JSONDecodeError:
+            data = {}
+        out.append(
+            {
+                "id": int(row["id"]),
+                "name": row["name"],
+                "data": data,
+                "updated_at": row["updated_at"],
+            }
+        )
+    return out
+
+
+def save_kit(conn: sqlite3.Connection, name: str, data: dict[str, Any]) -> dict[str, Any]:
+    cleaned = " ".join((name or "").strip().split())
+    if not cleaned:
+        raise ValueError("kit name cannot be empty")
+    blob = json.dumps(data, ensure_ascii=False)
+    conn.execute(
+        """
+        INSERT INTO kits (name, data_json, updated_at)
+        VALUES (?, ?, datetime('now'))
+        ON CONFLICT(name) DO UPDATE SET
+          data_json = excluded.data_json,
+          updated_at = datetime('now')
+        """,
+        (cleaned, blob),
+    )
+    conn.commit()
+    row = conn.execute("SELECT id, name, data_json, updated_at FROM kits WHERE name = ?", (cleaned,)).fetchone()
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "data": json.loads(row["data_json"]),
+        "updated_at": row["updated_at"],
+    }
+
+
+def delete_kit(conn: sqlite3.Connection, name: str) -> bool:
+    cur = conn.execute("DELETE FROM kits WHERE name = ?", (name,))
+    conn.commit()
+    return cur.rowcount > 0
 
 
 def create_crate(conn: sqlite3.Connection, name: str) -> dict[str, Any]:
@@ -929,7 +1197,7 @@ def get_crate_items(conn: sqlite3.Connection, crate_id: int) -> list[sqlite3.Row
         SELECT s.id, s.name, s.ext, s.root, s.pack, s.folder, s.path, s.size, s.duration,
                s.sample_rate, s.channels, s.bit_depth, s.roles, s.genres,
                s.role_add, s.role_remove, s.genre_add, s.genre_remove,
-               s.musical_key, s.bpm, s.favorite
+               s.musical_key, s.bpm, s.favorite, s.preset_category, s.preset_origin
         FROM crate_items ci
         JOIN samples s ON s.id = ci.sample_id
         WHERE ci.crate_id = ?

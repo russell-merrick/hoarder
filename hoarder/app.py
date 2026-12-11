@@ -47,12 +47,15 @@ from hoarder.genres import GENRE_SET
 from hoarder.genres import decode as decode_genres
 from hoarder.link import REPEATS, STRETCHES, LinkDown, LinkServer, compose_preview, empty_snapshot, repeat_seconds
 from hoarder.livebpm import project_status
+from hoarder.resample.router import create_resample_router
+from hoarder.reroll.router import create_reroll_router
 from hoarder.roles import ROLE_ORDER
 from hoarder.roles import ROLE_SET
 from hoarder.roles import decode as decode_roles
 from hoarder.stretch import browser_wav, match_sample
-from hoarder.roots import PRESET_EXT, Root, is_under_root, load_roots, preview_path_for
+from hoarder.roots import PRESET_EXT, Root, is_under_root, load_studio_roots, preview_path_for
 from hoarder.scan import start_scan, state
+from hoarder.serum_meta import is_serum_preset
 
 STATIC = Path(__file__).resolve().parent / "static"
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "library.db"
@@ -103,7 +106,7 @@ def create_app(
     link_port: int | None = None,
 ) -> FastAPI:
     database = Path(db_path) if db_path is not None else DEFAULT_DB
-    library_roots = tuple(roots) if roots is not None else load_roots()
+    library_roots = tuple(roots) if roots is not None else load_studio_roots(db_path=database)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -129,6 +132,14 @@ def create_app(
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/views/resample")
+    def view_resample() -> FileResponse:
+        return FileResponse(STATIC / "resample" / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/views/reroll")
+    def view_reroll() -> FileResponse:
+        return FileResponse(STATIC / "reroll" / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/status")
     def status() -> dict:
@@ -631,6 +642,8 @@ def create_app(
             raise HTTPException(404, "item not in crate")
         return {"ok": True}
 
+    app.include_router(create_resample_router())
+    app.include_router(create_reroll_router())
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 
@@ -868,16 +881,61 @@ def _public_sample(item: dict) -> dict:
         item.pop(column, None)
     item["key"] = item.pop("musical_key", None) or ""
     item["favorite"] = bool(item.get("favorite"))
-    is_preset = str(item.get("ext") or "").lower() in PRESET_EXT
+    ext_low = str(item.get("ext") or "").lower()
+    is_preset = ext_low in PRESET_EXT
     item["is_preset"] = is_preset
+    item["is_serum"] = is_serum_preset(ext_low, str(item.get("path") or ""))
     if is_preset:
-        item["has_preview"] = preview_path_for(item.get("path") or "").is_file()
+        item["has_preview"] = preview_path_for(item.get("path") or "").is_file() or item["is_serum"]
     return item
+
+
+def _preview_notes_for_preset(path: Path) -> list[dict]:
+    blob = str(path).lower()
+    if any(k in blob for k in ("bass", "808", "sub")):
+        return [{"pitch": 36, "velocity": 108, "start_sec": 0.0, "duration_sec": 1.4}]
+    if any(k in blob for k in ("pad", "chord", "keys", "piano", "organ", "string", "pluck", "bell")):
+        return [
+            {"pitch": p, "velocity": 96, "start_sec": 0.0, "duration_sec": 1.5}
+            for p in (60, 63, 67)
+        ]
+    return [
+        {"pitch": 60, "velocity": 104, "start_sec": 0.0, "duration_sec": 0.45},
+        {"pitch": 63, "velocity": 100, "start_sec": 0.5, "duration_sec": 0.45},
+        {"pitch": 67, "velocity": 106, "start_sec": 1.0, "duration_sec": 0.75},
+    ]
+
+
+def _render_serum_preview(preset_path: Path, wav_out: Path) -> Path | None:
+    try:
+        from hoarder.reroll.router import _run_host_cli
+
+        wav_out.parent.mkdir(parents=True, exist_ok=True)
+        res = _run_host_cli(
+            {
+                "fxp": str(preset_path.resolve()),
+                "notes": _preview_notes_for_preset(preset_path),
+                "bpm": 120.0,
+                "bars": 1,
+                "out": str(wav_out),
+                "use_cache": False,
+            },
+            timeout=45,
+        )
+        if res.get("ok") and wav_out.is_file():
+            return wav_out
+    except Exception:
+        return None
+    return None
 
 
 def _audio_source(path: Path) -> Path:
     if path.suffix.lower() in PRESET_EXT:
         wav = preview_path_for(path)
+        if not wav.is_file() and is_serum_preset(path.suffix.lower(), str(path)):
+            rendered = _render_serum_preview(path, wav)
+            if rendered is not None:
+                return rendered
         if not wav.is_file():
             raise HTTPException(
                 404,

@@ -13,6 +13,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from hoarder.serum_meta import DEFAULT_SERUM_DIRS, SERUM_EXT
+
 ROOTS_FILE = Path(__file__).resolve().parent.parent / "roots.json"
 
 
@@ -33,6 +35,51 @@ def load_roots(path: Path = ROOTS_FILE) -> tuple[Root, ...]:
         for entry in entries
     )
 
+
+def default_bounces_dir(db_path: Path | None = None) -> Path:
+    """Managed folder for Resampler / Reroll bounces so they index cleanly into the library."""
+    base = Path(db_path).resolve().parent if db_path is not None else ROOTS_FILE.parent
+    return base / "bounces"
+
+
+def load_studio_roots(path: Path = ROOTS_FILE, db_path: Path | None = None) -> tuple[Root, ...]:
+    """roots.json plus any present default Xfer Serum folders and the managed bounces folder."""
+    base = list(load_roots(path))
+    resolved: list[Path] = []
+    seen_ids = {r.id for r in base}
+    for r in base:
+        try:
+            resolved.append(r.path.resolve())
+        except OSError:
+            pass
+
+    def _covered(candidate: Path) -> bool:
+        try:
+            c = candidate.resolve()
+        except OSError:
+            return False
+        return any(c == existing or existing in c.parents for existing in resolved)
+
+    serum_candidates = (
+        ("serum1_xfer", "Serum 1 (Xfer)", DEFAULT_SERUM_DIRS[0]),
+        ("serum2_xfer", "Serum 2 (Xfer)", DEFAULT_SERUM_DIRS[1]),
+    )
+    for rid, label, folder in serum_candidates:
+        if rid in seen_ids or not folder.is_dir() or _covered(folder):
+            continue
+        base.append(Root(rid, label, folder))
+        seen_ids.add(rid)
+        try:
+            resolved.append(folder.resolve())
+        except OSError:
+            pass
+
+    bounces = default_bounces_dir(db_path)
+    if "bounces" not in seen_ids and not _covered(bounces):
+        bounces.mkdir(parents=True, exist_ok=True)
+        base.append(Root("bounces", "Bounces", bounces))
+    return tuple(base)
+
 AUDIO_EXT = frozenset({
     ".wav",
     ".aif",
@@ -49,7 +96,7 @@ AUDIO_EXT = frozenset({
 PRESET_EXT = frozenset({
     ".vstpreset",
     ".adv",
-})
+}) | SERUM_EXT
 
 INDEXED_EXT = AUDIO_EXT | PRESET_EXT
 

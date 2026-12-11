@@ -1176,6 +1176,14 @@ function openFileMenu(sample, x, y) {
     crateMenu.hidden = false;
     crateMenu.textContent = crateItemIds.has(sample.id) ? "Remove from bundle" : "Add to bundle";
   }
+  const rerollMenu = $("menu-reroll");
+  if (rerollMenu) {
+    rerollMenu.hidden = Boolean(sample.is_preset && !sample.is_serum);
+  }
+  const resampleMenu = $("menu-resample");
+  if (resampleMenu) {
+    resampleMenu.hidden = Boolean(sample.is_preset && !sample.has_preview);
+  }
   positionFileMenu(x, y);
 }
 
@@ -1186,6 +1194,10 @@ function openFolderMenu(rootId, folder, x, y) {
   $("copy-modified").hidden = true;
   const crateMenu = $("menu-crate");
   if (crateMenu) crateMenu.hidden = true;
+  const rerollMenu = $("menu-reroll");
+  if (rerollMenu) rerollMenu.hidden = true;
+  const resampleMenu = $("menu-resample");
+  if (resampleMenu) resampleMenu.hidden = true;
   positionFileMenu(x, y);
 }
 
@@ -1460,6 +1472,8 @@ function showCurrent(sample) {
   $("now-path").textContent = sample ? sample.path : "";
   $("play").disabled = !sample;
   $("play").textContent = isPlaying() ? "Stop" : "Play";
+  const nowResample = $("now-resample");
+  if (nowResample) nowResample.disabled = !sample || Boolean(sample.is_preset);
   $("play").classList.toggle("on", isPlaying());
   for (const row of $("hits").querySelectorAll(".hit")) {
     const on = sample && row.title === sample.path;
@@ -1626,6 +1640,7 @@ function noteHost(snap) {
   };
   link = snap;
   paintLink();
+  if (window.HoarderStudio) window.HoarderStudio.syncAll();
 }
 
 function watchLink() {
@@ -1936,6 +1951,7 @@ function applyFontScale(scale) {
   $("font-size-label").textContent = `${Math.round(next * 100)}%`;
   $("font-down").disabled = next <= FONT_MIN;
   $("font-up").disabled = next >= FONT_MAX;
+  if (window.HoarderStudio) window.HoarderStudio.syncAll();
 }
 
 const VOL_KEY = "hoarder-volume";
@@ -2009,6 +2025,21 @@ function bind() {
     closeFileMenu();
     if (sample) toggleCrateItem(sample);
   });
+  $("menu-reroll").addEventListener("click", () => {
+    const sample = menuSample;
+    closeFileMenu();
+    if (sample && window.HoarderStudio) window.HoarderStudio.sendSampleToReroll(sample);
+  });
+  $("menu-resample").addEventListener("click", () => {
+    const sample = menuSample;
+    closeFileMenu();
+    if (sample && window.HoarderStudio) window.HoarderStudio.openInResampler(sample);
+  });
+  $("crate-open-reroll").addEventListener("click", () => {
+    if (activeCrateId && window.HoarderStudio) {
+      window.HoarderStudio.openBundleInReroll(activeCrateId);
+    }
+  });
   $("crate-close").addEventListener("click", () => setCrateSidebarOpen(false));
   $("crate-select").addEventListener("change", async () => {
     activeCrateId = Number($("crate-select").value) || null;
@@ -2077,6 +2108,7 @@ function bind() {
     document.documentElement.dataset.theme = $("theme").value;
     localStorage.setItem("hoarder-theme", $("theme").value);
     drawWave();
+    if (window.HoarderStudio) window.HoarderStudio.syncAll();
   });
 
   paintLength();
@@ -2244,6 +2276,11 @@ function bind() {
     if (isPlaying()) stop();
     else play(current);
   });
+  $("now-resample")?.addEventListener("click", () => {
+    if (current && !current.is_preset && window.HoarderStudio) {
+      window.HoarderStudio.openInResampler(current);
+    }
+  });
   $("repeat").addEventListener("change", () => {
     if (link.connected && current && linkedOn) play(current);
   });
@@ -2295,6 +2332,7 @@ function bind() {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (window.HoarderStudio && window.HoarderStudio.activeTab() !== "browse") return;
     if (!$("confirm-modal").hidden) {
       const k = event.key.toLowerCase();
       if (k === "y" || event.key === "Enter") {
@@ -2745,7 +2783,8 @@ async function renderCatalogFiles(node) {
 /* ── Crates (enABLEr palettes) ─────────────────────────────────────────── */
 
 function paintCrateButtons() {
-  $("crate-count").textContent = String(crateItemIds.size);
+  const el = $("crate-count");
+  if (el) el.textContent = String(crateItemIds.size);
 }
 
 const CRATE_OPEN_KEY = "hoarder-crate-open";
@@ -2896,12 +2935,19 @@ function renderCrateSidebar() {
   for (const c of cratesList) {
     const opt = document.createElement("option");
     opt.value = String(c.id);
-    opt.textContent = `${c.name} (${c.id === activeCrateId ? crateItems.length : c.count})`;
+    const n = c.id === activeCrateId ? crateItems.length : c.count;
+    const tag = c.has_session ? " · 🎲" : "";
+    opt.textContent = `${c.name} (${n})${tag}`;
     opt.selected = c.id === activeCrateId;
     sel.append(opt);
   }
   const active = cratesList.find((c) => c.id === activeCrateId) || null;
   $("crate-delete").disabled = !active;
+  const openRerollBtn = $("crate-open-reroll");
+  if (openRerollBtn) {
+    openRerollBtn.disabled = !active;
+    openRerollBtn.textContent = active && active.has_session ? "🎲 Resume in Reroll" : "🎲 Open in Reroll";
+  }
 
   const list = $("crate-items");
   list.replaceChildren();
@@ -3082,3 +3128,170 @@ async function undoCrateDelete() {
     $("now-path").textContent = `Restored "${entry.sample.name}" to bundle.`;
   }
 }
+
+
+/* ── Unified Studio Shell (Browse · Reroll · Resample) ──────────────────── */
+
+(() => {
+  let currentTab = "browse";
+  const mounted = { reroll: false, resample: false };
+  const handlers = { reroll: null, resample: null };
+  const queues = { reroll: [], resample: [] };
+
+  function frameEl(tab) {
+    return $(tab === "reroll" ? "frame-reroll" : "frame-resample");
+  }
+
+  function stateSnapshot() {
+    return {
+      theme: document.documentElement.dataset.theme || "dark",
+      fontScale: currentFontScale(),
+      project: { ...project },
+      link: { ...link },
+      activeCrateId,
+      crates: cratesList.slice(),
+      targetKey: targetKey(),
+      currentSample:
+        current && !current.is_preset
+          ? { id: current.id, path: current.path, name: current.name, bpm: current.bpm, key: current.key }
+          : null,
+    };
+  }
+
+  function ensureMounted(tab) {
+    if (tab !== "reroll" && tab !== "resample") return;
+    if (mounted[tab]) return;
+    const el = frameEl(tab);
+    if (!el) return;
+    mounted[tab] = true;
+    el.src = tab === "reroll" ? "/views/reroll?embed=1" : "/views/resample?embed=1";
+  }
+
+  function sendTo(tab, action, payload) {
+    ensureMounted(tab);
+    const fn = handlers[tab];
+    if (typeof fn === "function") {
+      try {
+        fn(action, payload);
+      } catch (err) {
+        console.warn(`[studio] ${tab} handler error:`, err);
+      }
+    } else {
+      queues[tab].push([action, payload]);
+    }
+  }
+
+  function pauseTab(tab) {
+    if (tab === "browse") {
+      if (isPlaying()) stop();
+      return;
+    }
+    if (mounted[tab] && typeof handlers[tab] === "function") {
+      try {
+        handlers[tab]("pause", {});
+      } catch (_) {}
+    }
+  }
+
+  function switchTab(tab) {
+    if (!["browse", "reroll", "resample"].includes(tab)) return;
+    if (tab !== currentTab) pauseTab(currentTab);
+    currentTab = tab;
+    for (const btn of document.querySelectorAll("#studio-tabs .studio-tab")) {
+      const on = btn.dataset.tab === tab;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    }
+    $("pane-browse").hidden = tab !== "browse";
+    $("pane-reroll").hidden = tab !== "reroll";
+    $("pane-resample").hidden = tab !== "resample";
+    if (tab === "reroll" || tab === "resample") {
+      ensureMounted(tab);
+      sendTo(tab, "sync", stateSnapshot());
+      sendTo(tab, "focus", {});
+    } else {
+      drawWave();
+      placePlayhead();
+    }
+  }
+
+  function syncAll() {
+    const snap = stateSnapshot();
+    for (const tab of ["reroll", "resample"]) {
+      if (mounted[tab] && typeof handlers[tab] === "function") {
+        try {
+          handlers[tab]("sync", snap);
+        } catch (_) {}
+      }
+    }
+  }
+
+  function registerChild(tab, handler) {
+    handlers[tab] = handler;
+    try {
+      handler("sync", stateSnapshot());
+    } catch (_) {}
+    const pending = queues[tab].splice(0);
+    for (const [action, payload] of pending) {
+      try {
+        handler(action, payload);
+      } catch (err) {
+        console.warn(`[studio] queued ${tab}:${action} error:`, err);
+      }
+    }
+  }
+
+  window.HoarderStudio = {
+    activeTab: () => currentTab,
+    switchTab,
+    getState: stateSnapshot,
+    syncAll,
+    registerChild,
+    openInResampler(sample, opts = {}) {
+      if (!sample) return;
+      switchTab("resample");
+      sendTo("resample", "openSample", {
+        sampleId: sample.id ?? null,
+        path: sample.path || "",
+        name: sample.name || "",
+        bpm: project.bpm || sample.bpm || null,
+        key: targetKey() || sample.key || "",
+        returnTrackId: opts.returnTrackId || null,
+      });
+    },
+    openBundleInReroll(crateId) {
+      if (!crateId) return;
+      switchTab("reroll");
+      sendTo("reroll", "openBundle", { crateId: Number(crateId) });
+    },
+    sendSampleToReroll(sample) {
+      if (!sample) return;
+      switchTab("reroll");
+      sendTo("reroll", "addSample", { sampleId: sample.id, sample });
+    },
+    sendBounceToReroll(bounce, targetTrackId = null) {
+      if (!bounce) return;
+      switchTab("reroll");
+      sendTo("reroll", "applyBounce", { bounce, targetTrackId });
+    },
+    async notifyBundlesChanged(selectCrateId = null) {
+      if (selectCrateId != null) activeCrateId = Number(selectCrateId);
+      await loadCrates();
+      syncAll();
+    },
+    async notifyCatalogChanged() {
+      await refreshStatus();
+      await refreshList();
+      syncAll();
+    },
+  };
+
+  const tabsEl = $("studio-tabs");
+  if (tabsEl) {
+    tabsEl.addEventListener("click", (event) => {
+      const btn = event.target.closest(".studio-tab");
+      if (!btn || !btn.dataset.tab) return;
+      switchTab(btn.dataset.tab);
+    });
+  }
+})();

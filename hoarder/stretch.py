@@ -20,7 +20,22 @@ MAX_PREVIEW_BYTES = 80 * 1024 * 1024
 _CACHE: dict[tuple, bytes] = {}
 _CACHE_ORDER: list[tuple] = []
 _CACHE_LOCK = threading.Lock()
-_CACHE_MAX = 6
+_CACHE_MAX = 24
+
+
+def ffmpeg_available() -> bool:
+    return _find_ffmpeg() is not None
+
+
+def stretch_audio(
+    path: Path,
+    *,
+    semitones: float = 0.0,
+    tempo: float = 1.0,
+    formant: bool = False,
+) -> bytes:
+    """Render a pitch- and/or tempo-modified 24-bit WAV via ffmpeg Rubber Band."""
+    return _cached(path, float(semitones), float(tempo), bool(formant))
 
 
 def match_sample(
@@ -47,16 +62,16 @@ def browser_wav(path: Path) -> bytes:
     return _cached(path, 0, 1.0)
 
 
-def _cached(path: Path, semitones: int, tempo: float) -> bytes:
+def _cached(path: Path, semitones: float, tempo: float, formant: bool = False) -> bytes:
     stat = path.stat()
     if stat.st_size > MAX_PREVIEW_BYTES:
         raise ValueError("file is too large to render")
-    key = (str(path), stat.st_mtime, semitones, round(tempo, 4))
+    key = (str(path), stat.st_mtime, round(float(semitones), 4), round(float(tempo), 4), bool(formant))
     with _CACHE_LOCK:
         cached = _CACHE.get(key)
         if cached is not None:
             return cached
-    rendered = _render(path, semitones, tempo)
+    rendered = _render(path, semitones, tempo, formant=formant)
     with _CACHE_LOCK:
         if key not in _CACHE:
             _CACHE[key] = rendered
@@ -77,14 +92,17 @@ def _find_ffmpeg() -> str | None:
     return None
 
 
-def _render(path: Path, semitones: int, tempo: float) -> bytes:
+def _render(path: Path, semitones: float, tempo: float, *, formant: bool = False) -> bytes:
     ffmpeg = _find_ffmpeg()
     if not ffmpeg:
         raise ValueError("ffmpeg is not installed")
     args = [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path)]
-    if semitones or tempo != 1.0:
-        pitch = 2 ** (semitones / 12)
-        args += ["-af", f"rubberband=tempo={tempo:.6f}:pitch={pitch:.6f}"]
+    if abs(semitones) > 1e-4 or abs(tempo - 1.0) > 1e-4:
+        pitch = 2 ** (float(semitones) / 12.0)
+        filt = f"rubberband=tempo={tempo:.6f}:pitch={pitch:.6f}"
+        if formant:
+            filt += ":formant=preserved"
+        args += ["-af", filt]
     # 24-bit so a 24-bit source keeps its depth.
     args += ["-f", "wav", "-acodec", "pcm_s24le", "pipe:1"]
     proc = subprocess.run(
