@@ -15,6 +15,8 @@ import time
 import wave
 from pathlib import Path
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from hoarder.app import _copy_name, _disposition, create_app, reveal_command
