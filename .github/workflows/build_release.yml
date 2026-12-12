@@ -11,11 +11,13 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   build:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    environment: release
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +54,28 @@ jobs:
       - name: Package with PyInstaller
         run: python -m PyInstaller --noconfirm hoarder.spec
 
+      - name: Azure login for code signing
+        if: runner.os == 'Windows'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Hoarder.exe
+        if: runner.os == 'Windows'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: nandland-signing
+          certificate-profile-name: nandland-public
+          files: ${{ github.workspace }}\dist\Hoarder\Hoarder.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Hoarder
+          description-url: https://github.com/russell-merrick/hoarder
+
       - name: Build Windows installer and zip
         if: runner.os == 'Windows'
         shell: pwsh
@@ -62,6 +86,32 @@ jobs:
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DMyAppVersion=$ver" installer\hoarder.iss
           Copy-Item dist\Hoarder-Setup.exe Hoarder-Setup.exe
+
+      - name: Sign Hoarder-Setup.exe
+        if: runner.os == 'Windows'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: nandland-signing
+          certificate-profile-name: nandland-public
+          files: ${{ github.workspace }}\Hoarder-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Hoarder Installer
+          description-url: https://github.com/russell-merrick/hoarder
+
+      - name: Verify Windows Authenticode signatures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($f in @("dist\Hoarder\Hoarder.exe", "Hoarder-Setup.exe")) {
+            $sig = Get-AuthenticodeSignature -FilePath $f
+            Write-Host "$f => $($sig.Status) | $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne "Valid") {
+              throw "Signature invalid for $f ($($sig.Status): $($sig.StatusMessage))"
+            }
+          }
 
       - name: Sign and archive macOS build
         if: runner.os == 'macOS'
