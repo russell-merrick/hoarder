@@ -36,7 +36,7 @@ const state = {
   themeLocked: false,
 };
 
-const THEME_IDS = ["dark", "amber", "light", "neon", "rainbow"];
+const THEME_IDS = ["dark", "lofi", "amber", "light", "neon", "rainbow"];
 
 /**
  * Options → Default instruments (order = track stack order).
@@ -6207,6 +6207,7 @@ function initUiChrome() {
     applyTheme(theme);
     const labels = {
       dark: "Dark",
+      lofi: "Lo-Fi Sunset",
       amber: "Amber",
       light: "Light",
       neon: "Neon",

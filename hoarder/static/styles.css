@@ -27,6 +27,28 @@ html[data-theme="dark"] {
   color-scheme: dark;
 }
 
+html[data-theme="lofi"] {
+  --bg: #140f1c;
+  --bg-elev: #1d1629;
+  --bg-slot: #261d36;
+  --bg-slot-hover: #312545;
+  --bg-muted: #181222;
+  --border: #382b4d;
+  --border-strong: #5c467d;
+  --text: #f5ecff;
+  --text-dim: #b4a4cc;
+  --text-faint: #7d6d96;
+  --accent: #f59e42;
+  --accent-dim: #5eead4;
+  --accent-glow: rgba(245, 158, 66, 0.2);
+  --on-accent: #1a1008;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+  --glow-a: rgba(245, 158, 66, 0.1);
+  --glow-b: rgba(94, 234, 212, 0.08);
+  color-scheme: dark;
+}
+
 html[data-theme="amber"] {
   --bg: #12110f;
   --bg-elev: #1b1a17;
@@ -2183,4 +2205,92 @@ html[data-theme="rainbow"] body {
   width: 100%;
   font-size: 0.86em;
   padding: 5px 10px;
+}
+
+/* Pixel-art branding & Hoard tier accents */
+.brand-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  image-rendering: pixelated;
+  box-shadow: 0 0 0 1px var(--border-strong), 0 2px 8px rgba(0, 0, 0, 0.35);
+  flex: 0 0 auto;
+}
+
+.studio-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tab-px-ico {
+  image-rendering: pixelated;
+  opacity: 0.82;
+  flex: 0 0 auto;
+}
+
+.studio-tab.on .tab-px-ico {
+  opacity: 1;
+}
+
+.help-banner {
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  image-rendering: auto;
+  display: block;
+}
+
+.hoard-tier-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  image-rendering: pixelated;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+
+.catalog-head-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.catalog-head-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hoard-tier-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-glow);
+  color: var(--accent);
+  border: 1px solid var(--border-strong);
+  letter-spacing: 0.02em;
+}
+
+.crate-empty-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 12px;
+  text-align: center;
+}
+
+.crate-empty-art img {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  image-rendering: pixelated;
+  opacity: 0.88;
 }

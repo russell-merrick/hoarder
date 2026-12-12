@@ -1,5 +1,7 @@
 # Hoardr
 
+![Hoardr pixel-art studio](docs/hoardr-banner.jpg)
+
 Most producers end up as sample hoarders with tens of thousands of samples and synth presets scattered across downloaded packs, user folders, and external drives. Finding the right kick or pad is only half the problem — once you find it, you still want to hear it in context, chop it into a new pattern, or throw a rough groove together before committing to a full DAW session.
 
 Hoardr puts all three steps in one local studio app: **Browse**, **Reroll**, and **Resample**. It reads the folders already on your disk and never moves, renames, or deletes your files.

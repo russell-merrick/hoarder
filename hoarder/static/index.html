@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>hoardr</title>
-  <link rel="icon" href="/static/favicon.ico?v=1" sizes="any" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=1" />
+  <link rel="icon" href="/static/favicon.ico?v=2" sizes="any" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=2" />
   <script>
     try {
       var theme = localStorage.getItem("hoarder-theme");
@@ -16,20 +16,20 @@
       }
     } catch (err) {}
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=57" />
+  <link rel="stylesheet" href="/static/styles.css?v=58" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <span class="led" aria-hidden="true"></span>
+        <img class="brand-icon" src="/static/favicon.png?v=2" alt="" width="24" height="24" />
         <h1>hoardr</h1>
         <p class="tagline">by Russell Merrick · browse · reroll · resample</p>
       </div>
       <nav class="studio-tabs" id="studio-tabs" role="tablist" aria-label="Studio workspace">
-        <button type="button" class="studio-tab on" data-tab="browse" role="tab" aria-selected="true">Browse</button>
-        <button type="button" class="studio-tab" data-tab="reroll" role="tab" aria-selected="false">Reroll</button>
-        <button type="button" class="studio-tab" data-tab="resample" role="tab" aria-selected="false">Resample</button>
+        <button type="button" class="studio-tab on" data-tab="browse" role="tab" aria-selected="true"><svg class="tab-px-ico" viewBox="0 0 12 12" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 4h10v7H1V4zm1 1v5h8V5H2zm1-3h2v2H3V2zm3-1h2v3H6V1zm3 1h1v2H9V2zM3 6h6v1H3V6zm0 2h6v1H3V8z"/></svg>Browse</button>
+        <button type="button" class="studio-tab" data-tab="reroll" role="tab" aria-selected="false"><svg class="tab-px-ico" viewBox="0 0 12 12" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M2 1h8v1h1v8h-1v1H2v-1H1V2h1V1zm0 1v8h8V2H2zm1 1h2v2H3V3zm4 0h2v2H7V3zM5 5h2v2H5V5zM3 7h2v2H3V7zm4 0h2v2H7V7z"/></svg>Reroll</button>
+        <button type="button" class="studio-tab" data-tab="resample" role="tab" aria-selected="false"><svg class="tab-px-ico" viewBox="0 0 12 12" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M2 2h2v2H2V2zm0 6h2v2H2V8zm2-4h2v1H4V4zm0 3h2v1H4V7zm2-2h2v2H6V5zm2-2h2v1H8V3zm0 5h2v1H8V8zm2-6h1v1h-1V2zm0 7h1v1h-1V9z"/></svg>Resample</button>
       </nav>
       <div class="topbar-actions">
         <button type="button" class="btn update-pill" id="update-pill" hidden title="Install Hoardr update">Update</button>
@@ -49,6 +49,7 @@
           <div class="menu">
             <button type="button" class="icon-btn" id="help" aria-label="Help" aria-expanded="false" aria-controls="help-menu">?</button>
             <div class="menu-panel help-panel" id="help-menu" hidden>
+              <img class="help-banner" src="/static/pixel/studio-banner.jpg" alt="Hoardr pixel-art studio" />
               <section class="help-block">
                 <h2>Support me ❤️</h2>
                 <p>Please support me building music tools! These will always be free, I just ask you to check out my <a href="https://open.spotify.com/artist/4AdPUZ8ebuKxvWg0TxDALA" target="_blank" rel="noopener noreferrer">Spotify</a>. Thank you!!!</p>
@@ -95,6 +96,7 @@
               <span>Theme</span>
               <select id="theme">
                 <option value="dark">Dark</option>
+                <option value="lofi">Lo-Fi Sunset</option>
                 <option value="amber">Amber</option>
                 <option value="light">Light</option>
                 <option value="neon">Neon</option>
@@ -319,8 +321,14 @@
     <div class="catalog-dialog" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
       <header class="catalog-head">
         <div class="catalog-head-left">
-          <h2 id="catalog-title">Hoard</h2>
-          <span class="catalog-summary" id="catalog-summary">—</span>
+          <img class="hoard-tier-img" id="hoard-tier-img" src="/static/pixel/tier-box.jpg" alt="" width="36" height="36" />
+          <div class="catalog-head-meta">
+            <div class="catalog-head-title-row">
+              <h2 id="catalog-title">Hoard</h2>
+              <span class="hoard-tier-badge" id="hoard-tier-badge">Starter Box</span>
+            </div>
+            <span class="catalog-summary" id="catalog-summary">—</span>
+          </div>
         </div>
         <div class="catalog-head-right">
           <button type="button" class="btn ghost catalog-add-btn" id="catalog-add-root" title="Add a sample or preset folder to Hoarder">+ Add folder</button>
@@ -357,6 +365,6 @@
     </div>
   </div>
   <div id="drag-ghost" class="drag-ghost" hidden></div>
-  <script src="/static/app.js?v=63"></script>
+  <script src="/static/app.js?v=64"></script>
 </body>
 </html>

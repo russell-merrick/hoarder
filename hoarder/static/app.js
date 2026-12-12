@@ -939,6 +939,7 @@ async function refreshStatus() {
   scanning = Boolean(body.scanning);
   catalogTotal = ($("hide-dupes").checked ? body.active : body.samples) || 0;
   paintCounts();
+  renderHoardTier(body.samples || 0);
   const offline = (body.roots || []).filter((root) => !root.online).map((root) => root.label);
   $("scan-note").textContent = scanning
     ? `Scanning… ${body.seen.toLocaleString()} files`
@@ -2981,10 +2982,15 @@ function renderCrateSidebar() {
   list.replaceChildren();
   if (!crateItems.length) {
     const empty = document.createElement("li");
-    empty.className = "catalog-empty";
-    empty.textContent = active
+    empty.className = "catalog-empty crate-empty-art";
+    const img = document.createElement("img");
+    img.src = "/static/pixel/tier-box.jpg";
+    img.alt = "";
+    const text = document.createElement("span");
+    text.textContent = active
       ? "Bundle is empty. Drag a sample or preset here, or right-click a row."
       : "No bundles yet. Enter a name above and click New.";
+    empty.append(img, text);
     list.append(empty);
     return;
   }
@@ -3462,3 +3468,20 @@ async function undoCrateDelete() {
     });
   }
 })();
+
+function renderHoardTier(totalSamples) {
+  const img = $("hoard-tier-img");
+  const badge = $("hoard-tier-badge");
+  if (!img || !badge) return;
+  const n = Number(totalSamples) || 0;
+  let tier = { label: "Starter Box", src: "/static/pixel/tier-box.jpg" };
+  if (n >= 50000) {
+    tier = { label: "Full Hoard House", src: "/static/pixel/tier-house.jpg" };
+  } else if (n >= 10000) {
+    tier = { label: "Messy Studio", src: "/static/pixel/tier-studio.jpg" };
+  } else if (n >= 1000) {
+    tier = { label: "Overflowing Crate", src: "/static/pixel/tier-crate.jpg" };
+  }
+  badge.textContent = tier.label;
+  if (img.getAttribute("src") !== tier.src) img.setAttribute("src", tier.src);
+}

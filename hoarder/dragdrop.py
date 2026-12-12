@@ -37,7 +37,21 @@ DROPEFFECT_COPY = 1
 if sys.platform == "win32":
     from ctypes import wintypes
 else:
-    wintypes = None  # type: ignore[assignment]
+    class _POINT(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+    class wintypes:  # type: ignore[no-redef]
+        BOOL = ctypes.c_int
+        BYTE = ctypes.c_ubyte
+        DWORD = ctypes.c_uint32
+        HWND = ctypes.c_void_p
+        LONG = ctypes.c_int32
+        LPARAM = ctypes.c_ssize_t
+        POINT = _POINT
+        UINT = ctypes.c_uint32
+        ULONG = ctypes.c_uint32
+        WORD = ctypes.c_uint16
+        WPARAM = ctypes.c_size_t
 
 
 class _GUID(ctypes.Structure):

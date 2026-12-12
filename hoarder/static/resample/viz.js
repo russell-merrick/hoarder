@@ -549,16 +549,16 @@ function drawWaveform(st) {
       g0 = fileDur - (grain.offsetSec + grain.dur);
       g1 = fileDur - grain.offsetSec;
     }
-    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.fillStyle = pal.rgba(0.18);
     ctx.fillRect(xAt(g0), 0, Math.max(2, xAt(g1) - xAt(g0)), cssH);
     const elapsed = Math.min(grain.dur, Math.max(0, engine.ctx.currentTime - grain.at));
     const playSec = grain.reverse ? fileDur - (grain.offsetSec + elapsed) : grain.offsetSec + elapsed;
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = pal.ink;
     ctx.fillRect(xAt(playSec), 0, 2, cssH);
   } else {
     const note = st.notes && st.notes[st.slice];
     if (note) {
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fillStyle = pal.ink;
       ctx.fillRect(xAt(note.start), 0, 2, cssH);
     }
   }
