@@ -118,13 +118,15 @@ def stage_ffmpeg(target: str, bin_dir: Path, *, allow_system: bool = False) -> P
         return dest
 
     if target.startswith("darwin") and sys.platform == "darwin":
-        sys_ff = shutil.which("ffmpeg")
-        if not sys_ff:
-            for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
-                if Path(candidate).is_file():
-                    sys_ff = candidate
-                    break
-        if sys_ff and _verify_ffmpeg_rubberband(Path(sys_ff)):
+        candidates = [
+            "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
+            "/usr/local/opt/ffmpeg-full/bin/ffmpeg",
+            shutil.which("ffmpeg"),
+            "/opt/homebrew/bin/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+        ]
+        sys_ff = next((c for c in candidates if c and Path(c).is_file() and _verify_ffmpeg_rubberband(Path(c))), None)
+        if sys_ff:
             print(f"[bundle] bundling macOS ffmpeg with librubberband from {sys_ff}")
             _bundle_macos_homebrew_ffmpeg(Path(sys_ff), bin_dir)
             if not _verify_ffmpeg_rubberband(dest):

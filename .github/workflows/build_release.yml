@@ -41,9 +41,9 @@ jobs:
           python -m pip install -r requirements.txt pyinstaller pytest
           python -m pip install dawdreamer serum2-preset-loader || true
 
-      - name: Install Homebrew ffmpeg (librubberband) and dylibbundler
+      - name: Install Homebrew ffmpeg-full (librubberband) and dylibbundler
         if: runner.os == 'macOS'
-        run: brew install ffmpeg dylibbundler
+        run: brew install ffmpeg-full dylibbundler
 
       - name: Stage ffmpeg (librubberband) and Hoarder Link plugin
         env:
