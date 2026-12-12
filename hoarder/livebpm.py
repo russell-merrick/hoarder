@@ -99,7 +99,7 @@ def _windows_live_is_running() -> bool:
             errors="replace",
             timeout=5,
             # pythonw has no console. Without this, tasklist opens a black window on every check.
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return False

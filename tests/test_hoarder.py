@@ -9,6 +9,7 @@ import json
 import os
 import struct
 import subprocess
+import sys
 import threading
 import time
 import wave
@@ -257,6 +258,7 @@ def test_reveal_selects_the_file(tmp_path: Path, monkeypatch) -> None:
     def fake_popen(args, **_kwargs):
         opened.append(args)
 
+    monkeypatch.setattr("hoarder.app.sys.platform", "win32")
     monkeypatch.setattr("hoarder.app.subprocess.Popen", fake_popen)
     client = TestClient(create_app(db, [Root("curated", "Samples", root)], scan_on_start=False))
     conn = connect(db)
@@ -517,7 +519,7 @@ def test_live_process_check_follows_the_platform(monkeypatch) -> None:
 
     def tasklist(args, **kwargs):
         assert args[0] == "tasklist"
-        assert kwargs.get("creationflags") == subprocess.CREATE_NO_WINDOW
+        assert kwargs.get("creationflags") == getattr(subprocess, "CREATE_NO_WINDOW", 0)
         return '"Ableton Live 12 Suite.exe","1234","Console","1","80,000 K"\n'
 
     monkeypatch.setattr(livebpm.subprocess, "check_output", tasklist)
@@ -852,6 +854,7 @@ def test_copy_repeat_keeps_one_bar(tmp_path: Path) -> None:
         clear_clipboard()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows OLE CF_HDROP only")
 def test_drag_payload_is_one_file(tmp_path: Path) -> None:
     import ctypes
 
@@ -1325,6 +1328,7 @@ def test_catalog_reveal_folder_windows_and_mac(tmp_path: Path, monkeypatch) -> N
     def fake_popen(args, **_kwargs):
         opened.append(args)
 
+    monkeypatch.setattr("hoarder.app.sys.platform", "win32")
     monkeypatch.setattr("hoarder.app.subprocess.Popen", fake_popen)
     app = create_app(db, roots, scan_on_start=False)
     with TestClient(app) as client:
@@ -1388,9 +1392,11 @@ def test_load_roots_expands_tilde(tmp_path: Path) -> None:
     assert loaded[0].path == Path("~/Music/Samples").expanduser()
 
 
-def test_find_ffmpeg_falls_back_to_homebrew_on_mac(monkeypatch) -> None:
+def test_find_ffmpeg_falls_back_to_homebrew_on_mac(monkeypatch, tmp_path: Path) -> None:
+    import hoarder.paths as paths_mod
     import hoarder.stretch as stretch_mod
 
+    monkeypatch.setattr(paths_mod, "bundled_bin_dir", lambda: tmp_path / "empty-bin")
     monkeypatch.setattr(stretch_mod.sys, "platform", "darwin")
     monkeypatch.setattr(stretch_mod.shutil, "which", lambda _name: None)
     orig_is_file = Path.is_file
