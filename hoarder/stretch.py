@@ -82,6 +82,12 @@ def _cached(path: Path, semitones: float, tempo: float, formant: bool = False) -
 
 
 def _find_ffmpeg() -> str | None:
+    from hoarder.paths import bundled_bin_dir
+
+    exe_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    bundled = bundled_bin_dir() / exe_name
+    if bundled.is_file():
+        return str(bundled)
     found = shutil.which("ffmpeg")
     if found:
         return found

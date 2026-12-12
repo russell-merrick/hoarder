@@ -23,7 +23,8 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from hoarder.reroll.serum_host.renderer import (  # noqa: E402
     SerumSession,

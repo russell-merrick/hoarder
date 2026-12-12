@@ -16,7 +16,7 @@
       }
     } catch (err) {}
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=56" />
+  <link rel="stylesheet" href="/static/styles.css?v=57" />
 </head>
 <body>
   <div class="app">
@@ -32,6 +32,7 @@
         <button type="button" class="studio-tab" data-tab="resample" role="tab" aria-selected="false">Resample</button>
       </nav>
       <div class="topbar-actions">
+        <button type="button" class="btn update-pill" id="update-pill" hidden title="Install Hoarder update">Update</button>
         <p class="counts" id="counts">—</p>
         <div class="icon-row">
           <button type="button" class="icon-btn link-btn" id="link" aria-label="Link" title="No plugin connected" disabled>
@@ -113,6 +114,13 @@
               Hide duplicates
             </label>
             <button type="button" class="btn ghost" id="rescan">Rescan</button>
+            <div class="settings-update">
+              <div class="settings-update-row">
+                <span class="settings-version" id="app-version">v0.1.0</span>
+                <button type="button" class="btn ghost" id="check-update">Check updates</button>
+              </div>
+              <p class="settings-update-status" id="update-status" hidden></p>
+            </div>
           </div>
           </div>
         </div>
@@ -311,6 +319,7 @@
           <span class="catalog-summary" id="catalog-summary">—</span>
         </div>
         <div class="catalog-head-right">
+          <button type="button" class="btn ghost catalog-add-btn" id="catalog-add-root" title="Add a sample or preset folder to Hoarder">+ Add folder</button>
           <input id="catalog-filter" class="catalog-filter" type="search" placeholder="Filter folders or files…" autocomplete="off" aria-label="Filter folders or files" />
           <button type="button" class="catalog-close" id="catalog-close" aria-label="Close">×</button>
         </div>
@@ -344,6 +353,6 @@
     </div>
   </div>
   <div id="drag-ghost" class="drag-ghost" hidden></div>
-  <script src="/static/app.js?v=62"></script>
+  <script src="/static/app.js?v=63"></script>
 </body>
 </html>

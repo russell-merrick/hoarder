@@ -16,7 +16,8 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from hoarder.reroll.serum_host.renderer import grid_to_notes, inspect_macros, render_midi  # noqa: E402
 

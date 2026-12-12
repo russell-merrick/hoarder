@@ -1526,6 +1526,59 @@ html[data-theme="rainbow"] body {
   gap: 8px;
 }
 
+.catalog-add-btn {
+  height: 32px;
+  padding: 0 11px;
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+}
+
+.update-pill {
+  height: 28px;
+  padding: 0 10px;
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  white-space: nowrap;
+}
+
+.update-pill:hover {
+  filter: brightness(1.08);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+.settings-update {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settings-version {
+  font-family: var(--mono);
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-dim);
+}
+
+.settings-update-status {
+  margin: 0;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-dim);
+  line-height: 1.35;
+}
+
 .catalog-filter {
   width: 220px;
   background: var(--bg);

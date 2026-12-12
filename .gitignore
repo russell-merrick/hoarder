@@ -3,6 +3,10 @@ roots.json
 library.db-wal
 library.db-shm
 bounces/
+cache/
+bundle/
+build/
+dist/
 hoarder/reroll/serum_host/cache/
 __pycache__/
 .pytest_cache/

@@ -14,12 +14,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 
+from hoarder.paths import serum_cache_dir
 from hoarder.reroll.midi_util import collapse_tiled_bar_notes
 from hoarder.reroll.midi_util import grid_to_notes as _grid_to_notes
 
@@ -33,14 +35,56 @@ BUFFER = 2048
 DEFAULT_SERUM_DLL = Path(r"C:\Program Files\Common Files\VST3\Serum_x64.dll")
 DEFAULT_SERUM2 = Path(r"C:\Program Files\Common Files\VST3\Serum2.vst3")
 
-CACHE_DIR = Path(__file__).resolve().parent / "cache"
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
+CACHE_DIR = serum_cache_dir()
 
 # Fixed macro param indices (after preset load)
 SERUM1_MACRO_INDICES = (218, 219, 220, 221)  # MACRO 1–4
 SERUM2_MACRO_INDICES = (440, 441, 442, 443, 444, 445, 446, 447)  # Macro 1–8
 
 EngineKind = Literal["serum1", "serum2"]
+
+
+def find_serum1_plugin() -> Path | None:
+    if sys.platform == "darwin":
+        candidates = (
+            Path("/Library/Audio/Plug-Ins/VST/Serum.vst"),
+            Path.home() / "Library/Audio/Plug-Ins/VST/Serum.vst",
+            Path("/Library/Audio/Plug-Ins/Components/Serum.component"),
+            Path.home() / "Library/Audio/Plug-Ins/Components/Serum.component",
+        )
+        for p in candidates:
+            if p.exists():
+                return p
+        return None
+    candidates = (
+        DEFAULT_SERUM_DLL,
+        Path(r"C:\Program Files\VstPlugins\Serum_x64.dll"),
+        Path(r"C:\Program Files\Steinberg\VSTPlugins\Serum_x64.dll"),
+        Path(r"C:\Program Files\Common Files\VST2\Serum_x64.dll"),
+    )
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def find_serum2_plugin() -> Path | None:
+    if sys.platform == "darwin":
+        candidates = (
+            Path("/Library/Audio/Plug-Ins/VST3/Serum2.vst3"),
+            Path.home() / "Library/Audio/Plug-Ins/VST3/Serum2.vst3",
+            Path("/Library/Audio/Plug-Ins/Components/Serum2.component"),
+            Path.home() / "Library/Audio/Plug-Ins/Components/Serum2.component",
+        )
+    else:
+        candidates = (
+            DEFAULT_SERUM2,
+            Path(r"C:\Program Files\Common Files\VST3\Serum 2.vst3"),
+        )
+    for p in candidates:
+        if p.exists():
+            return p
+    return None
 
 
 def is_serum2_preset(path: str | Path | None) -> bool:
@@ -63,17 +107,19 @@ def pick_plugin(
         p = Path(plugin_path)
         if p.exists():
             return p
+    s1 = find_serum1_plugin()
+    s2 = find_serum2_plugin()
     if is_serum2_preset(preset_path):
-        if DEFAULT_SERUM2.exists():
-            return DEFAULT_SERUM2
-        raise FileNotFoundError("Serum2.vst3 required for .SerumPreset files")
-    if prefer_fxp and DEFAULT_SERUM_DLL.is_file():
-        return DEFAULT_SERUM_DLL
-    if DEFAULT_SERUM2.exists():
-        return DEFAULT_SERUM2
-    if DEFAULT_SERUM_DLL.is_file():
-        return DEFAULT_SERUM_DLL
-    raise FileNotFoundError("No Serum plugin found (Serum_x64.dll or Serum2.vst3)")
+        if s2 is not None:
+            return s2
+        raise FileNotFoundError("Serum2.vst3 required for Serum 2 presets")
+    if prefer_fxp and s1 is not None:
+        return s1
+    if s2 is not None:
+        return s2
+    if s1 is not None:
+        return s1
+    raise FileNotFoundError("No Serum plugin found (Serum 1 or Serum 2)")
 
 
 def macro_indices_for(engine: EngineKind) -> tuple[int, ...]:

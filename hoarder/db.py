@@ -235,9 +235,17 @@ def backfill_roles(db_path: Path) -> None:
 
 def _rules_stamp() -> str:
     """Changes whenever a tag, key or tempo rule changes."""
+    from hoarder import __version__
+
     digest = hashlib.sha1()
     for module in (role_rules, genre_rules, key_rules, bpm_rules, serum_rules):
-        digest.update(Path(module.__file__).read_bytes())
+        mod_file = getattr(module, "__file__", None)
+        path = Path(mod_file) if mod_file else None
+        if path is not None and path.is_file():
+            digest.update(path.read_bytes())
+        else:
+            # Frozen PyInstaller builds load modules from PYZ archives, not .py files on disk.
+            digest.update(f"{module.__name__}:{__version__}".encode("utf-8"))
     return digest.hexdigest()
 
 

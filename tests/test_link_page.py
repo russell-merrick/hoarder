@@ -39,6 +39,17 @@ def _free_port() -> int:
 
 
 def _edge() -> Path:
+    import sys
+
+    if sys.platform == "darwin":
+        mac_candidates = (
+            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        )
+        for path in mac_candidates:
+            if path.is_file():
+                return path
+        pytest.skip("Edge/Chrome is not installed on macOS")
     roots = [os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", "")]
     for root in roots:
         path = Path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
@@ -353,7 +364,7 @@ def test_page_follows_the_stand_in_then_the_browser(tmp_path: Path) -> None:
         page.open(f"http://127.0.0.1:{http_port}/")
         time.sleep(2.5)
         assert page.eval("document.querySelector('#support').hidden") is True
-        page.eval("noteUse(30 * 60 * 1000 - 500, [15])")
+        page.eval("noteUse(30 * 60 * 1000 - 1200, [15])")
         page.open(f"http://127.0.0.1:{http_port}/")
         again = page.wait(
             "(() => !document.querySelector('#support').hidden)()",

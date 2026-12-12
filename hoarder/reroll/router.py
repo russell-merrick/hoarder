@@ -51,6 +51,7 @@ from hoarder.reroll.harmony import (
 from hoarder.reroll.midi_util import transpose_semitones_from_name
 from hoarder.reroll.render_sample_loop import parse_bpm_from_name
 from hoarder.reroll.timing import LOOP_BARS
+from hoarder.paths import data_root, is_frozen, serum_cache_dir
 from hoarder.roots import AUDIO_EXT, default_bounces_dir, is_under_root
 from hoarder.scan import start_scan
 from hoarder.serum_meta import DEFAULT_SERUM_DIRS, is_serum_preset
@@ -58,8 +59,7 @@ from hoarder.stretch import browser_wav, ffmpeg_available, stretch_audio
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOST_DIR = Path(__file__).resolve().parent / "serum_host"
-HOST_CACHE = HOST_DIR / "cache"
-HOST_CACHE.mkdir(parents=True, exist_ok=True)
+HOST_CACHE = serum_cache_dir()
 
 AUDIO_MEDIA = {
     ".wav": "audio/wav",
@@ -247,6 +247,8 @@ def _no_console() -> dict[str, int]:
 
 
 def _find_py312() -> tuple[list[str], str] | None:
+    if is_frozen():
+        return [sys.executable], sys.executable
     if sys.version_info[:2] == (3, 12):
         return [sys.executable], sys.executable
     direct = Path.home() / "AppData/Local/Programs/Python/Python312/python.exe"
@@ -256,6 +258,29 @@ def _find_py312() -> tuple[list[str], str] | None:
     if py:
         return [py, "-3.12"], f"{py} -3.12"
     return None
+
+
+def _host_subcommand(kind: str, extra: list[str] | None = None) -> tuple[list[str], str] | None:
+    """Build subprocess argv + cwd for Serum host worker/render/editor in dev or frozen builds."""
+    py_cmd = _find_py312()
+    if not py_cmd:
+        return None
+    tail = list(extra or [])
+    if is_frozen():
+        flag = {
+            "worker": "--internal-serum-worker",
+            "render": "--internal-serum-render",
+            "editor": "--internal-serum-editor",
+        }[kind]
+        cwd = data_root()
+        cwd.mkdir(parents=True, exist_ok=True)
+        return [*py_cmd[0], flag, *tail], str(cwd)
+    script = {
+        "worker": "cli_worker.py",
+        "render": "cli_render.py",
+        "editor": "cli_open_editor.py",
+    }[kind]
+    return [*py_cmd[0], str(HOST_DIR / script), *tail], str(REPO_ROOT)
 
 
 class _SerumHostWorker:
@@ -287,14 +312,14 @@ class _SerumHostWorker:
         if self._proc is not None and self._proc.poll() is None and self._ready:
             return
         self.kill()
-        py_cmd = _find_py312()
-        if not py_cmd:
+        launch = _host_subcommand("worker")
+        if not launch:
             raise HTTPException(503, "Python 3.12 with dawdreamer is required for Serum rendering.")
-        cmd = [*py_cmd[0], str(HOST_DIR / "cli_worker.py")]
+        cmd, cwd = launch
         try:
             self._proc = subprocess.Popen(
                 cmd,
-                cwd=str(REPO_ROOT),
+                cwd=cwd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -392,17 +417,18 @@ def _parse_host_json(text: str) -> dict[str, Any] | None:
 
 
 def _run_host_oneshot(payload: dict[str, Any], *, timeout: int = 120) -> dict[str, Any]:
-    py_cmd = _find_py312()
-    if not py_cmd:
-        raise HTTPException(503, "Python 3.12 not found for Serum rendering.")
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         req_path = tmp_path / "req.json"
         res_path = tmp_path / "result.json"
         req_path.write_text(json.dumps({**payload, "result_path": str(res_path)}), encoding="utf-8")
+        launch = _host_subcommand("render", ["--request", str(req_path)])
+        if not launch:
+            raise HTTPException(503, "Python 3.12 not found for Serum rendering.")
+        cmd, cwd = launch
         proc = subprocess.run(
-            [*py_cmd[0], str(HOST_DIR / "cli_render.py"), "--request", str(req_path)],
-            cwd=str(REPO_ROOT),
+            cmd,
+            cwd=cwd,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -777,17 +803,21 @@ def create_reroll_router() -> APIRouter:
 
     @router.get("/serum/status")
     def serum_status() -> dict[str, Any]:
+        from hoarder.reroll.serum_host.renderer import find_serum1_plugin, find_serum2_plugin
+
         py = _find_py312()
-        dll = Path(r"C:\Program Files\Common Files\VST3\Serum_x64.dll")
-        s2 = Path(r"C:\Program Files\Common Files\VST3\Serum2.vst3")
+        s1 = find_serum1_plugin()
+        s2 = find_serum2_plugin()
+        has_s1 = s1 is not None
+        has_s2 = s2 is not None
         return {
             "python312": py[1] if py else None,
-            "serum_dll": dll.is_file(),
-            "serum2_vst3": s2.exists(),
-            "ready": bool(py) and (dll.is_file() or s2.exists()),
-            "serum1_ready": bool(py) and dll.is_file(),
-            "serum2_ready": bool(py) and s2.exists(),
-            "editor": bool(py) and (dll.is_file() or s2.exists()),
+            "serum_dll": has_s1,
+            "serum2_vst3": has_s2,
+            "ready": bool(py) and (has_s1 or has_s2),
+            "serum1_ready": bool(py) and has_s1,
+            "serum2_ready": bool(py) and has_s2,
+            "editor": bool(py) and (has_s1 or has_s2),
         }
 
     @router.post("/serum/macros")
@@ -844,19 +874,18 @@ def create_reroll_router() -> APIRouter:
 
     @router.post("/serum/open")
     def serum_open_editor(request: Request, body: SerumOpenRequest) -> dict[str, Any]:
-        py_cmd = _find_py312()
-        if not py_cmd:
-            raise HTTPException(503, "Python 3.12 not found")
         fxp = str(_assert_fxp_allowed(request, body.fxp).resolve()) if body.fxp else None
-        cmd = [*py_cmd[0], str(HOST_DIR / "cli_open_editor.py")]
-        if fxp:
-            cmd.extend(["--fxp", fxp])
+        extra = ["--fxp", fxp] if fxp else []
+        launch = _host_subcommand("editor", extra)
+        if not launch:
+            raise HTTPException(503, "Python 3.12 not found")
+        cmd, cwd = launch
         flags = 0
         if sys.platform == "win32":
             flags = getattr(subprocess, "DETACHED_PROCESS", 0x8) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
         proc = subprocess.Popen(
             cmd,
-            cwd=str(REPO_ROOT),
+            cwd=cwd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from hoarder import __version__
 from hoarder.clipboard import copy_file
 from hoarder.db import (
     EXCLUDED_CLAUSE,
@@ -52,13 +54,24 @@ from hoarder.reroll.router import create_reroll_router
 from hoarder.roles import ROLE_ORDER
 from hoarder.roles import ROLE_SET
 from hoarder.roles import decode as decode_roles
+from hoarder.desktop import pick_folder_dialog
+from hoarder.paths import default_db_path, default_roots_file, static_dir
 from hoarder.stretch import browser_wav, match_sample
-from hoarder.roots import PRESET_EXT, Root, is_under_root, load_studio_roots, preview_path_for
+from hoarder.roots import (
+    PRESET_EXT,
+    Root,
+    add_root_folder,
+    is_under_root,
+    load_studio_roots,
+    preview_path_for,
+    remove_root_folder,
+)
 from hoarder.scan import start_scan, state
 from hoarder.serum_meta import is_serum_preset
+from hoarder.updater import check_for_update, download_and_launch_installer
 
-STATIC = Path(__file__).resolve().parent / "static"
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "library.db"
+STATIC = static_dir()
+DEFAULT_DB = default_db_path()
 
 def reveal_command(path: Path) -> str | list[str]:
     """Command that shows this file in the system file manager."""
@@ -102,11 +115,13 @@ def create_app(
     db_path: Path | None = None,
     roots: tuple[Root, ...] | list[Root] | None = None,
     *,
+    roots_file: Path | None = None,
     scan_on_start: bool = True,
     link_port: int | None = None,
 ) -> FastAPI:
-    database = Path(db_path) if db_path is not None else DEFAULT_DB
-    library_roots = tuple(roots) if roots is not None else load_studio_roots(db_path=database)
+    database = Path(db_path) if db_path is not None else default_db_path()
+    configured_roots_file = Path(roots_file) if roots_file is not None else default_roots_file()
+    library_roots = tuple(roots) if roots is not None else load_studio_roots(path=configured_roots_file, db_path=database)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -118,7 +133,7 @@ def create_app(
             await link.start()
             _app.state.link = link
         if scan_on_start:
-            start_scan(database, library_roots)
+            start_scan(database, _app.state.roots)
         try:
             yield
         finally:
@@ -127,6 +142,7 @@ def create_app(
 
     app = FastAPI(title="hoarder", lifespan=lifespan)
     app.state.db_path = database
+    app.state.roots_file = configured_roots_file
     app.state.roots = library_roots
 
     @app.get("/")
@@ -160,6 +176,7 @@ def create_app(
         finally:
             conn.close()
         return {
+            "version": __version__,
             "scanning": scanning,
             "seen": seen,
             "updated": updated,
@@ -178,13 +195,83 @@ def create_app(
                     "online": root.id not in offline and root.path.is_dir(),
                     "count": by_root.get(root.id, 0),
                 }
-                for root in library_roots
+                for root in app.state.roots
             ],
+        }
+
+    @app.get("/api/update/check")
+    async def api_update_check(force: bool = False) -> dict:
+        return await asyncio.to_thread(check_for_update, force=force)
+
+    @app.post("/api/update/apply")
+    async def api_update_apply() -> dict:
+        info = await asyncio.to_thread(check_for_update, force=True)
+        if not info.get("ok"):
+            raise HTTPException(502, info.get("error") or "Could not reach GitHub Releases.")
+        if not info.get("update_available"):
+            return {"ok": True, "installing": False, "up_to_date": True, "version": info.get("current_version")}
+        if not info.get("can_auto_install"):
+            return {
+                "ok": True,
+                "installing": False,
+                "release_url": info.get("release_url"),
+                "asset_url": info.get("asset_url"),
+                "version": info.get("latest_version"),
+            }
+        try:
+            await asyncio.to_thread(
+                download_and_launch_installer,
+                str(info["asset_url"]),
+                str(info["asset_name"]),
+            )
+        except Exception as exc:
+            raise HTTPException(500, f"Update failed: {exc}") from exc
+
+        loop = asyncio.get_running_loop()
+        loop.call_later(0.6, os._exit, 0)
+        return {"ok": True, "installing": True, "version": info.get("latest_version")}
+
+    @app.post("/api/roots/pick")
+    async def api_roots_pick() -> dict:
+        chosen = await asyncio.to_thread(pick_folder_dialog)
+        if not chosen:
+            return {"ok": False, "cancelled": True, "path": None}
+        return {"ok": True, "cancelled": False, "path": chosen}
+
+    @app.post("/api/roots")
+    def api_roots_add(body: RootAdd) -> dict:
+        try:
+            added = add_root_folder(body.path, label=body.label, path=app.state.roots_file)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        app.state.roots = load_studio_roots(path=app.state.roots_file, db_path=database)
+        start_scan(database, app.state.roots)
+        return {
+            "ok": True,
+            "root": {"id": added.id, "label": added.label, "path": str(added.path)},
+            "roots": [{"id": r.id, "label": r.label, "path": str(r.path)} for r in app.state.roots],
+        }
+
+    @app.delete("/api/roots/{root_id}")
+    def api_roots_remove(root_id: str) -> dict:
+        removed = remove_root_folder(root_id, path=app.state.roots_file)
+        if not removed:
+            raise HTTPException(404, "root folder not found in roots.json")
+        conn = connect(database)
+        try:
+            conn.execute("DELETE FROM samples WHERE root = ?", (root_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        app.state.roots = load_studio_roots(path=app.state.roots_file, db_path=database)
+        return {
+            "ok": True,
+            "roots": [{"id": r.id, "label": r.label, "path": str(r.path)} for r in app.state.roots],
         }
 
     @app.post("/api/rescan")
     def rescan() -> dict:
-        if not start_scan(database, library_roots):
+        if not start_scan(database, app.state.roots):
             raise HTTPException(409, "scan already running")
         return {"scanning": True}
 
@@ -192,7 +279,7 @@ def create_app(
     def api_catalog_tree(q: str = "") -> dict:
         conn = connect(database)
         try:
-            return catalog_tree(conn, library_roots, q=q)
+            return catalog_tree(conn, app.state.roots, q=q)
         finally:
             conn.close()
 
@@ -844,6 +931,11 @@ class FolderExclude(BaseModel):
 class FolderReveal(BaseModel):
     root: str
     folder: str = ""
+
+
+class RootAdd(BaseModel):
+    path: str
+    label: str | None = None
 
 
 class SampleCopy(BaseModel):

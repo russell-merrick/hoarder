@@ -2310,6 +2310,34 @@ function bind() {
     openCatalog();
   });
   $("catalog-close").addEventListener("click", closeCatalog);
+  const addRootBtn = $("catalog-add-root");
+  if (addRootBtn) {
+    addRootBtn.addEventListener("click", async () => {
+      addRootBtn.disabled = true;
+      try {
+        const pickResp = await fetch("/api/roots/pick", { method: "POST" });
+        const pick = await pickResp.json();
+        if (!pick.ok || !pick.path) return;
+        const addResp = await fetch("/api/roots", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: pick.path }),
+        });
+        if (!addResp.ok) {
+          const err = await addResp.json().catch(() => ({}));
+          $("catalog-summary").textContent = err.detail || "Could not add folder";
+          return;
+        }
+        await loadCatalogTree(false);
+        refreshStatus();
+        refreshList();
+      } catch (_) {
+        $("catalog-summary").textContent = "Could not open folder picker";
+      } finally {
+        addRootBtn.disabled = false;
+      }
+    });
+  }
   $("catalog-modal").addEventListener("click", (event) => {
     if (event.target === $("catalog-modal")) closeCatalog();
     else closeFileMenu();
@@ -3294,4 +3322,126 @@ async function undoCrateDelete() {
       switchTab(btn.dataset.tab);
     });
   }
+
+  // --- Auto-update check & apply (modeled on Nandland Studio) ---
+  let latestUpdateInfo = null;
+  const updatePill = $("update-pill");
+  const checkUpdateBtn = $("check-update");
+  const updateStatusEl = $("update-status");
+  const appVersionEl = $("app-version");
+
+  function renderUpdateState(info, showIdleMessage) {
+    if (!info) return;
+    if (appVersionEl && info.current_version) {
+      appVersionEl.textContent = `v${info.current_version}`;
+    }
+    if (info.update_available && info.latest_version) {
+      if (updatePill) {
+        updatePill.textContent = `Update v${info.latest_version}`;
+        updatePill.hidden = false;
+      }
+      if (checkUpdateBtn) {
+        checkUpdateBtn.textContent = info.can_auto_install
+          ? `Install v${info.latest_version}`
+          : `Download v${info.latest_version}`;
+      }
+      if (updateStatusEl) {
+        updateStatusEl.textContent = `Version v${info.latest_version} is available.`;
+        updateStatusEl.hidden = false;
+      }
+    } else {
+      if (updatePill) updatePill.hidden = true;
+      if (checkUpdateBtn) checkUpdateBtn.textContent = "Check updates";
+      if (updateStatusEl) {
+        if (!info.ok && showIdleMessage) {
+          updateStatusEl.textContent = info.error ? `Update check failed: ${info.error}` : "Could not check for updates.";
+          updateStatusEl.hidden = false;
+        } else if (showIdleMessage) {
+          updateStatusEl.textContent = `Up to date (v${info.current_version || "0.1.0"}).`;
+          updateStatusEl.hidden = false;
+        } else {
+          updateStatusEl.hidden = true;
+        }
+      }
+    }
+  }
+
+  async function checkForUpdates(force = false) {
+    if (checkUpdateBtn && force) checkUpdateBtn.disabled = true;
+    try {
+      const resp = await fetch(`/api/update/check${force ? "?force=1" : ""}`);
+      if (!resp.ok) return;
+      latestUpdateInfo = await resp.json();
+      renderUpdateState(latestUpdateInfo, force);
+    } catch (_) {
+      if (force && updateStatusEl) {
+        updateStatusEl.textContent = "Could not reach GitHub Releases.";
+        updateStatusEl.hidden = false;
+      }
+    } finally {
+      if (checkUpdateBtn) checkUpdateBtn.disabled = false;
+    }
+  }
+
+  async function triggerUpdateInstall() {
+    if (!latestUpdateInfo || !latestUpdateInfo.update_available) {
+      await checkForUpdates(true);
+      return;
+    }
+    if (!latestUpdateInfo.can_auto_install) {
+      window.open(latestUpdateInfo.release_url || "https://github.com/russell-merrick/hoarder/releases", "_blank", "noopener");
+      return;
+    }
+    if (updatePill) {
+      updatePill.disabled = true;
+      updatePill.textContent = "Updating…";
+    }
+    if (checkUpdateBtn) checkUpdateBtn.disabled = true;
+    if (updateStatusEl) {
+      updateStatusEl.textContent = "Downloading update…";
+      updateStatusEl.hidden = false;
+    }
+    try {
+      const resp = await fetch("/api/update/apply", { method: "POST" });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || `HTTP ${resp.status}`);
+      }
+      if (data.installing) {
+        if (updateStatusEl) {
+          updateStatusEl.textContent = "Installing update — Hoarder will restart shortly…";
+          updateStatusEl.hidden = false;
+        }
+        setTimeout(() => {
+          try { window.close(); } catch (_) {}
+        }, 1200);
+        return;
+      }
+      if (data.release_url) {
+        window.open(data.release_url, "_blank", "noopener");
+      }
+    } catch (err) {
+      if (updateStatusEl) {
+        updateStatusEl.textContent = `Update failed: ${err.message || err}`;
+        updateStatusEl.hidden = false;
+      }
+      if (updatePill) {
+        updatePill.disabled = false;
+        updatePill.textContent = `Update v${latestUpdateInfo.latest_version}`;
+      }
+      if (checkUpdateBtn) checkUpdateBtn.disabled = false;
+    }
+  }
+
+  if (updatePill) updatePill.addEventListener("click", triggerUpdateInstall);
+  if (checkUpdateBtn) {
+    checkUpdateBtn.addEventListener("click", () => {
+      if (latestUpdateInfo && latestUpdateInfo.update_available) {
+        triggerUpdateInstall();
+      } else {
+        checkForUpdates(true);
+      }
+    });
+  }
+  setTimeout(() => checkForUpdates(false), 3000);
 })();

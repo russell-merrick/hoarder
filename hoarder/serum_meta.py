@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from hoarder.roles import ROLE_SET, decode as decode_roles, encode as encode_roles
 
 SERUM_EXT = frozenset({".fxp", ".serumpreset"})
 
-DEFAULT_SERUM_DIRS: tuple[Path, ...] = (
-    Path(os.path.expandvars(r"%USERPROFILE%\Documents\Xfer\Serum Presets\Presets")),
-    Path(os.path.expandvars(r"%USERPROFILE%\Documents\Xfer\Serum 2 Presets\Presets")),
-)
+
+def _default_serum_dirs() -> tuple[Path, ...]:
+    if sys.platform == "darwin":
+        return (
+            Path("/Library/Audio/Presets/Xfer Records/Serum Presets/Presets"),
+            Path("/Library/Audio/Presets/Xfer Records/Serum 2 Presets/Presets"),
+            Path.home() / "Library/Audio/Presets/Xfer Records/Serum Presets/Presets",
+            Path.home() / "Library/Audio/Presets/Xfer Records/Serum 2 Presets/Presets",
+        )
+    return (
+        Path(os.path.expandvars(r"%USERPROFILE%\Documents\Xfer\Serum Presets\Presets")),
+        Path(os.path.expandvars(r"%USERPROFILE%\Documents\Xfer\Serum 2 Presets\Presets")),
+    )
+
+
+DEFAULT_SERUM_DIRS: tuple[Path, ...] = _default_serum_dirs()
 
 SERUM_FOLDER_ROLE: dict[str, str] = {
     "bass": "bass",
