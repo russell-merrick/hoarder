@@ -19,10 +19,10 @@ from urllib.parse import urlparse
 from hoarder import __version__
 from hoarder.paths import is_frozen
 
-REPO = "russell-merrick/hoarder"
+REPO = "russell-merrick/hoardr"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
-USER_AGENT = f"Hoarder/{__version__}"
+USER_AGENT = f"Hoardr/{__version__}"
 _ALLOWED_DOWNLOAD_HOSTS = {
     "github.com",
     "objects.githubusercontent.com",
@@ -177,7 +177,7 @@ def check_for_update(*, force: bool = False) -> dict:
 
 
 def _macos_app_bundle_path() -> Path:
-    """Locate the currently running Hoarder.app bundle on macOS, defaulting to /Applications/Hoarder.app."""
+    """Locate the currently running Hoardr.app bundle on macOS, defaulting to /Applications/Hoardr.app."""
     try:
         cur = Path(sys.executable).resolve()
         for parent in cur.parents:
@@ -185,7 +185,7 @@ def _macos_app_bundle_path() -> Path:
                 return parent
     except OSError:
         pass
-    return Path("/Applications/Hoarder.app")
+    return Path("/Applications/Hoardr.app")
 
 
 def _launch_macos_updater_script(script: str) -> None:
@@ -241,7 +241,7 @@ def download_and_launch_installer(asset_url: str, asset_name: str) -> Path:
         if not lower.endswith(".dmg"):
             raise ValueError("Auto-install on macOS requires a .dmg disk image.")
         app_dest = _macos_app_bundle_path()
-        mnt = Path(tempfile.gettempdir()) / f"hoarder_mnt_{os.getpid()}"
+        mnt = Path(tempfile.gettempdir()) / f"hoardr_mnt_{os.getpid()}"
         q_dmg = shlex.quote(str(dest))
         q_mnt = shlex.quote(str(mnt))
         q_app = shlex.quote(str(app_dest))
@@ -249,9 +249,9 @@ def download_and_launch_installer(asset_url: str, asset_name: str) -> Path:
             "sleep 1.2\n"
             f"mkdir -p {q_mnt}\n"
             f"hdiutil attach {q_dmg} -nobrowse -quiet -mountpoint {q_mnt}\n"
-            f'if [ -d "{mnt}/Hoarder.app" ]; then\n'
+            f'if [ -d "{mnt}/Hoardr.app" ]; then\n'
             f"  rm -rf {q_app}\n"
-            f'  ditto "{mnt}/Hoarder.app" {q_app}\n'
+            f'  ditto "{mnt}/Hoardr.app" {q_app}\n'
             "fi\n"
             f"hdiutil detach {q_mnt} -force -quiet || true\n"
             f"rmdir {q_mnt} 2>/dev/null || true\n"

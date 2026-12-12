@@ -3389,7 +3389,7 @@ async function undoCrateDelete() {
       return;
     }
     if (!latestUpdateInfo.can_auto_install) {
-      window.open(latestUpdateInfo.release_url || "https://github.com/russell-merrick/hoarder/releases", "_blank", "noopener");
+      window.open(latestUpdateInfo.release_url || "https://github.com/russell-merrick/hoardr/releases", "_blank", "noopener");
       return;
     }
     if (updatePill) {
@@ -3409,7 +3409,7 @@ async function undoCrateDelete() {
       }
       if (data.installing) {
         if (updateStatusEl) {
-          updateStatusEl.textContent = "Installing update — Hoarder will restart shortly…";
+          updateStatusEl.textContent = "Installing update — Hoardr will restart shortly…";
           updateStatusEl.hidden = false;
         }
         setTimeout(() => {

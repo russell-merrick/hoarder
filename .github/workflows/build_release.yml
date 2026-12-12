@@ -24,10 +24,10 @@ jobs:
         include:
           - os: windows-latest
             target: windows-x64
-            artifact: Hoarder-Windows-x64
+            artifact: Hoardr-Windows-x64
           - os: macos-latest
             target: darwin-arm64
-            artifact: Hoarder-macOS-AppleSilicon
+            artifact: Hoardr-macOS-AppleSilicon
     steps:
       - uses: actions/checkout@v4
 
@@ -66,50 +66,50 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Sign Hoarder.exe
+      - name: Sign Hoardr.exe
         if: runner.os == 'Windows'
         uses: azure/artifact-signing-action@v2
         with:
           endpoint: https://eus.codesigning.azure.net/
           signing-account-name: nandland-signing
           certificate-profile-name: nandland-public
-          files: ${{ github.workspace }}\dist\Hoarder\Hoarder.exe
+          files: ${{ github.workspace }}\dist\Hoardr\Hoardr.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-          description: Hoarder
-          description-url: https://github.com/russell-merrick/hoarder
+          description: Hoardr
+          description-url: https://github.com/russell-merrick/hoardr
 
       - name: Build Windows installer and zip
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          tar -a -cf Hoarder-Windows-x64.zip -C dist Hoarder
+          tar -a -cf Hoardr-Windows-x64.zip -C dist Hoardr
           $ver = python -c "import hoarder; print(hoarder.__version__)"
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DMyAppVersion=$ver" installer\hoarder.iss
-          Copy-Item dist\Hoarder-Setup.exe Hoarder-Setup.exe
+          Copy-Item dist\Hoardr-Setup.exe Hoardr-Setup.exe
 
-      - name: Sign Hoarder-Setup.exe
+      - name: Sign Hoardr-Setup.exe
         if: runner.os == 'Windows'
         uses: azure/artifact-signing-action@v2
         with:
           endpoint: https://eus.codesigning.azure.net/
           signing-account-name: nandland-signing
           certificate-profile-name: nandland-public
-          files: ${{ github.workspace }}\Hoarder-Setup.exe
+          files: ${{ github.workspace }}\Hoardr-Setup.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-          description: Hoarder Installer
-          description-url: https://github.com/russell-merrick/hoarder
+          description: Hoardr Installer
+          description-url: https://github.com/russell-merrick/hoardr
 
       - name: Verify Windows Authenticode signatures
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          foreach ($f in @("dist\Hoarder\Hoarder.exe", "Hoarder-Setup.exe")) {
+          foreach ($f in @("dist\Hoardr\Hoardr.exe", "Hoardr-Setup.exe")) {
             $sig = Get-AuthenticodeSignature -FilePath $f
             Write-Host "$f => $($sig.Status) | $($sig.SignerCertificate.Subject)"
             if ($sig.Status -ne "Valid") {
@@ -120,21 +120,21 @@ jobs:
       - name: Sign and archive macOS build
         if: runner.os == 'macOS'
         run: |
-          codesign --force --deep --sign - dist/Hoarder.app
-          dist/Hoarder.app/Contents/Frameworks/bin/ffmpeg -hide_banner -filters | grep -q rubberband
-          ditto -c -k --keepParent dist/Hoarder.app Hoarder-macOS-AppleSilicon.zip
+          codesign --force --deep --sign - dist/Hoardr.app
+          dist/Hoardr.app/Contents/Frameworks/bin/ffmpeg -hide_banner -filters | grep -q rubberband
+          ditto -c -k --keepParent dist/Hoardr.app Hoardr-macOS-AppleSilicon.zip
           mkdir -p dmg-stage
-          ditto dist/Hoarder.app dmg-stage/Hoarder.app
+          ditto dist/Hoardr.app dmg-stage/Hoardr.app
           ln -s /Applications dmg-stage/Applications
-          hdiutil create -volname "Hoarder" -srcfolder dmg-stage -ov -format UDZO Hoarder-macOS-arm64.dmg
+          hdiutil create -volname "Hoardr" -srcfolder dmg-stage -ov -format UDZO Hoardr-macOS-arm64.dmg
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: ${{ matrix.artifact }}
           path: |
-            Hoarder-Setup.exe
-            Hoarder-Windows-x64.zip
+            Hoardr-Setup.exe
+            Hoardr-Windows-x64.zip
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
@@ -142,8 +142,8 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: |
-            Hoarder-macOS-AppleSilicon.zip
-            Hoarder-macOS-arm64.dmg
+            Hoardr-macOS-AppleSilicon.zip
+            Hoardr-macOS-arm64.dmg
           if-no-files-found: error
 
   release:
@@ -161,7 +161,7 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            Hoarder-Setup.exe
-            Hoarder-Windows-x64.zip
-            Hoarder-macOS-AppleSilicon.zip
-            Hoarder-macOS-arm64.dmg
+            Hoardr-Setup.exe
+            Hoardr-Windows-x64.zip
+            Hoardr-macOS-AppleSilicon.zip
+            Hoardr-macOS-arm64.dmg

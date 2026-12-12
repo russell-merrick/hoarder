@@ -672,7 +672,7 @@ def create_reroll_router() -> APIRouter:
                 filter_risers=bool(body.filter_risers),
                 filter_factory_serum=bool(body.filter_factory_serum),
             )
-            telemetry.track("hoarder_reroll", action="generate", track_count=len(body.tracks), style=body.style or None)
+            telemetry.track("hoardr_reroll", action="generate", track_count=len(body.tracks), style=body.style or None)
             return result
         result = generate_loop(
             cat,
@@ -685,7 +685,7 @@ def create_reroll_router() -> APIRouter:
             filter_risers=bool(body.filter_risers),
             filter_factory_serum=bool(body.filter_factory_serum),
         )
-        telemetry.track("hoarder_reroll", action="generate", style=body.style or None)
+        telemetry.track("hoardr_reroll", action="generate", style=body.style or None)
         return result
 
     @router.post("/reroll")
@@ -708,7 +708,7 @@ def create_reroll_router() -> APIRouter:
             filter_factory_serum=bool(body.filter_factory_serum),
             style=body.style or "",
         )
-        telemetry.track("hoarder_reroll", action="reroll", style=body.style or None)
+        telemetry.track("hoardr_reroll", action="reroll", style=body.style or None)
         return result
 
     def _harmony_track_dicts(tracks: list[HarmonyTrack]) -> list[dict[str, Any]]:
@@ -949,7 +949,7 @@ def create_reroll_router() -> APIRouter:
                 _open_folder(str(manifest["folder"]))
             except OSError:
                 pass
-        telemetry.track("hoarder_export", source="reroll", track_count=len(body.tracks), bars=body.bars)
+        telemetry.track("hoardr_export", source="reroll", track_count=len(body.tracks), bars=body.bars)
         return manifest
 
     def _allowed_export(request: Request, path: str | Path) -> Path:

@@ -66,10 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
     from hoarder.app import app
 
-    telemetry.track("hoarder_launch", frozen=is_frozen())
+    telemetry.track("hoardr_launch", frozen=is_frozen())
 
     if sys.stdout is not None:
-        print(f"Hoarder {__version__} at {url}", flush=True)
+        print(f"Hoardr {__version__} at {url}", flush=True)
 
     if should_open:
         threading.Timer(0.8, lambda: open_app_window(url)).start()

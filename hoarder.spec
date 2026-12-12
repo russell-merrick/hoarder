@@ -96,7 +96,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="Hoarder",
+    name="Hoardr",
     icon=str(win_icon) if sys.platform == "win32" and win_icon.is_file() else None,
     debug=False,
     bootloader_ignore_signals=False,
@@ -110,17 +110,17 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="Hoarder",
+    name="Hoardr",
 )
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="Hoarder.app",
+        name="Hoardr.app",
         icon=str(mac_icon) if mac_icon.is_file() else None,
-        bundle_identifier="com.russellmerrick.hoarder",
+        bundle_identifier="com.russellmerrick.hoardr",
         info_plist={
-            "CFBundleName": "Hoarder",
-            "CFBundleDisplayName": "Hoarder",
+            "CFBundleName": "Hoardr",
+            "CFBundleDisplayName": "Hoardr",
             "NSHighResolutionCapable": True,
         },
     )

@@ -30,11 +30,11 @@ def test_paths_user_data_windows_and_macos(monkeypatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(paths_mod.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
-    assert paths_mod.data_root() == tmp_path / "LocalAppData" / "Hoarder"
+    assert paths_mod.data_root() == tmp_path / "LocalAppData" / "Hoardr"
 
     monkeypatch.setattr(paths_mod.sys, "platform", "darwin")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "MacHome"))
-    assert paths_mod.data_root() == tmp_path / "MacHome" / "Library" / "Application Support" / "Hoarder"
+    assert paths_mod.data_root() == tmp_path / "MacHome" / "Library" / "Application Support" / "Hoardr"
 
     monkeypatch.setenv("HOARDER_DATA", str(tmp_path / "CustomData"))
     assert paths_mod.data_root() == (tmp_path / "CustomData").resolve()
@@ -85,23 +85,23 @@ def test_updater_version_and_asset_selection() -> None:
     assert upd.is_newer("0.0.9", "0.1.0") is False
 
     assets = [
-        {"name": "Hoarder-Windows-x64.zip", "browser_download_url": "https://github.com/russell-merrick/hoarder/releases/download/v0.2.0/Hoarder-Windows-x64.zip"},
-        {"name": "Hoarder-Setup.exe", "browser_download_url": "https://github.com/russell-merrick/hoarder/releases/download/v0.2.0/Hoarder-Setup.exe"},
-        {"name": "Hoarder-macOS-AppleSilicon.zip", "browser_download_url": "https://github.com/russell-merrick/hoarder/releases/download/v0.2.0/Hoarder-macOS-AppleSilicon.zip"},
-        {"name": "Hoarder-macOS-arm64.dmg", "browser_download_url": "https://github.com/russell-merrick/hoarder/releases/download/v0.2.0/Hoarder-macOS-arm64.dmg"},
+        {"name": "Hoardr-Windows-x64.zip", "browser_download_url": "https://github.com/russell-merrick/hoardr/releases/download/v0.2.0/Hoardr-Windows-x64.zip"},
+        {"name": "Hoardr-Setup.exe", "browser_download_url": "https://github.com/russell-merrick/hoardr/releases/download/v0.2.0/Hoardr-Setup.exe"},
+        {"name": "Hoardr-macOS-AppleSilicon.zip", "browser_download_url": "https://github.com/russell-merrick/hoardr/releases/download/v0.2.0/Hoardr-macOS-AppleSilicon.zip"},
+        {"name": "Hoardr-macOS-arm64.dmg", "browser_download_url": "https://github.com/russell-merrick/hoardr/releases/download/v0.2.0/Hoardr-macOS-arm64.dmg"},
     ]
 
     win_asset = upd.pick_release_asset(assets, platform="win32")
-    assert win_asset is not None and win_asset["name"] == "Hoarder-Setup.exe"
+    assert win_asset is not None and win_asset["name"] == "Hoardr-Setup.exe"
 
     mac_asset = upd.pick_release_asset(assets, platform="darwin", machine="arm64")
-    assert mac_asset is not None and mac_asset["name"] == "Hoarder-macOS-arm64.dmg"
+    assert mac_asset is not None and mac_asset["name"] == "Hoardr-macOS-arm64.dmg"
 
     assert upd.pick_release_asset(assets, platform="linux") is None
 
-    assert upd._is_trusted_download_url("https://github.com/russell-merrick/hoarder/releases/download/v0.2.0/Hoarder-Setup.exe")
+    assert upd._is_trusted_download_url("https://github.com/russell-merrick/hoardr/releases/download/v0.2.0/Hoardr-Setup.exe")
     assert not upd._is_trusted_download_url("http://github.com/foo.exe")
-    assert not upd._is_trusted_download_url("https://evil.example.com/Hoarder-Setup.exe")
+    assert not upd._is_trusted_download_url("https://evil.example.com/Hoardr-Setup.exe")
 
     assert upd._can_auto_install_asset(win_asset["name"], win_asset["browser_download_url"], plat="win32", frozen=True)
     assert not upd._can_auto_install_asset(win_asset["name"], win_asset["browser_download_url"], plat="win32", frozen=False)
@@ -129,18 +129,18 @@ def test_updater_check_handles_404_and_api_endpoints(monkeypatch, tmp_path: Path
         "_fetch_latest_release",
         lambda: {
             "tag_name": "v9.9.9",
-            "html_url": "https://github.com/russell-merrick/hoarder/releases/tag/v9.9.9",
+            "html_url": "https://github.com/russell-merrick/hoardr/releases/tag/v9.9.9",
             "body": "Big studio release",
             "assets": [
                 {
-                    "name": "Hoarder-Setup.exe",
+                    "name": "Hoardr-Setup.exe",
                     "size": 123456,
-                    "browser_download_url": "https://github.com/russell-merrick/hoarder/releases/download/v9.9.9/Hoarder-Setup.exe",
+                    "browser_download_url": "https://github.com/russell-merrick/hoardr/releases/download/v9.9.9/Hoardr-Setup.exe",
                 },
                 {
-                    "name": "Hoarder-macOS-arm64.dmg",
+                    "name": "Hoardr-macOS-arm64.dmg",
                     "size": 234567,
-                    "browser_download_url": "https://github.com/russell-merrick/hoarder/releases/download/v9.9.9/Hoarder-macOS-arm64.dmg",
+                    "browser_download_url": "https://github.com/russell-merrick/hoardr/releases/download/v9.9.9/Hoardr-macOS-arm64.dmg",
                 },
             ],
         },
@@ -231,12 +231,12 @@ def test_telemetry_config_and_api(monkeypatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(tel.threading, "Thread", _SyncThread)
 
-    tel.track("hoarder_launch", frozen=False)
+    tel.track("hoardr_launch", frozen=False)
     assert len(sent) == 1
     url, payload = sent[0]
     assert url.endswith("/capture/")
-    assert payload["event"] == "hoarder_launch"
-    assert payload["properties"]["app"] == "hoarder"
+    assert payload["event"] == "hoardr_launch"
+    assert payload["properties"]["app"] == "hoardr"
     assert payload["properties"]["version"] == __version__
     assert payload["properties"]["$process_person_profile"] is False
 
@@ -252,5 +252,5 @@ def test_telemetry_config_and_api(monkeypatch, tmp_path: Path) -> None:
         assert client.post("/api/telemetry", json={"enabled": False}).json() == {"enabled": False}
         assert client.get("/api/telemetry").json() == {"enabled": False}
 
-    tel.track("hoarder_launch", frozen=True)
+    tel.track("hoardr_launch", frozen=True)
     assert len(sent) == 1

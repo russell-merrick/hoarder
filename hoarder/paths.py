@@ -32,18 +32,18 @@ def install_root() -> Path:
 
 
 def user_data_root() -> Path:
-    """Per-user writable data directory for Hoarder (survives app upgrades)."""
+    """Per-user writable data directory for Hoardr (survives app upgrades)."""
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA")
         if local:
-            return Path(local) / "Hoarder"
-        return Path.home() / "AppData" / "Local" / "Hoarder"
+            return Path(local) / "Hoardr"
+        return Path.home() / "AppData" / "Local" / "Hoardr"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Hoarder"
+        return Path.home() / "Library" / "Application Support" / "Hoardr"
     xdg = os.environ.get("XDG_DATA_HOME")
     if xdg:
-        return Path(xdg) / "hoarder"
-    return Path.home() / ".local" / "share" / "hoarder"
+        return Path(xdg) / "hoardr"
+    return Path.home() / ".local" / "share" / "hoardr"
 
 
 def data_root() -> Path:
@@ -111,8 +111,8 @@ def browser_profile_dir() -> Path:
 
 def log_file_path() -> Path:
     if sys.platform == "darwin":
-        folder = Path.home() / "Library" / "Logs" / "Hoarder"
+        folder = Path.home() / "Library" / "Logs" / "Hoardr"
     else:
         folder = user_data_root()
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / "hoarder.log"
+    return folder / "hoardr.log"

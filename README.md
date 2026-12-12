@@ -1,8 +1,8 @@
-# Hoarder
+# Hoardr
 
-Most producers end up with tens of thousands of samples and synth presets scattered across downloaded packs, user folders, and external drives. Finding the right kick or pad is only half the problem — once you find it, you still want to hear it in context, chop it into a new pattern, or throw a rough groove together before committing to a full DAW session.
+Most producers end up as sample hoarders with tens of thousands of samples and synth presets scattered across downloaded packs, user folders, and external drives. Finding the right kick or pad is only half the problem — once you find it, you still want to hear it in context, chop it into a new pattern, or throw a rough groove together before committing to a full DAW session.
 
-Hoarder puts all three steps in one local studio app: **Browse**, **Reroll**, and **Resample**. It reads the folders already on your disk and never moves, renames, or deletes your files.
+Hoardr puts all three steps in one local studio app: **Browse**, **Reroll**, and **Resample**. It reads the folders already on your disk and never moves, renames, or deletes your files.
 
 ## What's inside
 
@@ -10,7 +10,7 @@ Hoarder puts all three steps in one local studio app: **Browse**, **Reroll**, an
 Your sample and preset library in one searchable list.
 
 - **Fast search and tagging:** Match words in the filename, folder, or pack in any order ("techno kick" finds kicks inside a Hard Techno pack). Filter by sound role (kick, clap, bass, 808, pad, keys, loop, and so on), exclude tags with `−`, combine genres, and narrow by length, BPM, or key.
-- **Samples and Serum presets together:** Switch between **All**, **Samples**, and **Presets**. Hoarder indexes audio files alongside `.fxp` (Serum 1), `.SerumPreset`, `.vstpreset`, and `.adv` files. Clicking an uncached Serum preset renders a 1-bar preview on demand and caches it for next time.
+- **Samples and Serum presets together:** Switch between **All**, **Samples**, and **Presets**. Hoardr indexes audio files alongside `.fxp` (Serum 1), `.SerumPreset`, `.vstpreset`, and `.adv` files. Clicking an uncached Serum preset renders a 1-bar preview on demand and caches it for next time.
 - **Pitch, tempo, and repeat:** Pitch-shift to a target key (relative keys stay put), switch speed (`½×`, `1×`, `2×`), or set a Repeat grid from a 16th note up to 4 bars.
 - **DAW drag and Hoarder Link:** Drag any row straight into Ableton (pitched, tempo-matched, and trimmed to your Repeat setting) or right-click to copy the modified WAV. Connect [Hoarder Link](https://github.com/russell-merrick/hoarder-link) on a MIDI track in your DAW to lock previews to the live host tempo and playhead.
 - **Bundles:** Drag samples and presets into named Bundles in the right sidebar (`Ctrl+Z` / `⌘Z` to undo). Bundles double as saved sessions for Reroll.
@@ -18,7 +18,7 @@ Your sample and preset library in one searchable list.
 - **Keyboard shortcuts:** `Space` play/stop, `↑`/`↓` previous/next, `/` focus search, `F` favorite, `R` random match, `Esc` close menus.
 
 ### Reroll
-An 8-track groove sketchpad fed directly by your Hoarder library and Bundles.
+An 8-track groove sketchpad fed directly by your Hoardr library and Bundles.
 
 - **Instant grooves from your own sounds:** Pick a genre, BPM, key, and bar count to roll an 8-track loop combining drums, audio loops, and live-rendered Serum 1 & 2 presets.
 - **Tied to Bundles:** Load any Bundle from Browse straight into Reroll, swap individual tracks, edit MIDI clips, lock tracks you like, and save the session back to your Bundle.

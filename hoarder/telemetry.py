@@ -58,16 +58,22 @@ def _save_config(cfg: dict) -> None:
 
 
 def posthog_key() -> str:
-    return (os.environ.get("HOARDER_POSTHOG_KEY") or DEFAULT_POSTHOG_KEY).strip()
+    return (os.environ.get("HOARDR_POSTHOG_KEY") or os.environ.get("HOARDER_POSTHOG_KEY") or DEFAULT_POSTHOG_KEY).strip()
 
 
 def capture_url() -> str:
-    host = (os.environ.get("HOARDER_POSTHOG_HOST") or DEFAULT_POSTHOG_HOST).strip().rstrip("/")
+    host = (
+        os.environ.get("HOARDR_POSTHOG_HOST")
+        or os.environ.get("HOARDER_POSTHOG_HOST")
+        or DEFAULT_POSTHOG_HOST
+    ).strip().rstrip("/")
     return f"{host}/capture/"
 
 
 def _env_disabled() -> bool:
     if os.environ.get("PYTEST_CURRENT_TEST"):
+        return True
+    if os.environ.get("HOARDR_NO_TELEMETRY", "").strip().lower() in {"1", "true", "yes"}:
         return True
     if os.environ.get("HOARDER_NO_TELEMETRY", "").strip().lower() in {"1", "true", "yes"}:
         return True
@@ -97,7 +103,7 @@ def _post_json(url: str, payload: dict) -> None:
             data=body,
             headers={
                 "Content-Type": "application/json",
-                "User-Agent": f"Hoarder/{__version__}",
+                "User-Agent": f"Hoardr/{__version__}",
             },
             method="POST",
         )
@@ -118,7 +124,7 @@ def track(event: str, **properties: Any) -> None:
     if not cfg.get("enabled", True):
         return
     props: dict[str, Any] = {
-        "app": "hoarder",
+        "app": "hoardr",
         "version": __version__,
         "os": sys.platform,
         "arch": platform.machine().lower() or "unknown",

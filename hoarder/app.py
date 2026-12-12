@@ -235,7 +235,7 @@ def create_app(
         except Exception as exc:
             raise HTTPException(500, f"Update failed: {exc}") from exc
 
-        telemetry.track("hoarder_update_apply", target_version=info.get("latest_version"))
+        telemetry.track("hoardr_update_apply", target_version=info.get("latest_version"))
         loop = asyncio.get_running_loop()
         loop.call_later(0.6, os._exit, 0)
         return {"ok": True, "installing": True, "version": info.get("latest_version")}
