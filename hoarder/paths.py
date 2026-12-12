@@ -72,6 +72,11 @@ def static_dir() -> Path:
 
 def bundled_bin_dir() -> Path:
     """Folder holding bundled helper executables (e.g. ffmpeg)."""
+    if is_frozen():
+        return install_root() / "bin"
+    staged = install_root() / "bundle" / host_target() / "bin"
+    if staged.is_dir():
+        return staged
     return install_root() / "bin"
 
 

@@ -41,6 +41,10 @@ jobs:
           python -m pip install -r requirements.txt pyinstaller pytest
           python -m pip install dawdreamer serum2-preset-loader || true
 
+      - name: Install Homebrew ffmpeg (librubberband) and dylibbundler
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg dylibbundler
+
       - name: Stage ffmpeg (librubberband) and Hoarder Link plugin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,6 +121,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           codesign --force --deep --sign - dist/Hoarder.app
+          dist/Hoarder.app/Contents/Frameworks/bin/ffmpeg -hide_banner -filters | grep -q rubberband
           ditto -c -k --keepParent dist/Hoarder.app Hoarder-macOS-AppleSilicon.zip
           mkdir -p dmg-stage
           ditto dist/Hoarder.app dmg-stage/Hoarder.app

@@ -75,6 +75,39 @@ def _verify_ffmpeg_rubberband(ffmpeg_bin: Path) -> bool:
         return False
 
 
+def _bundle_macos_homebrew_ffmpeg(src: Path, bin_dir: Path) -> Path:
+    """Copy Homebrew ffmpeg and relocate its dylibs into bin_dir/lib for standalone bundling."""
+    dest = bin_dir / "ffmpeg"
+    lib_dir = bin_dir / "lib"
+    if lib_dir.exists():
+        shutil.rmtree(lib_dir)
+    shutil.copy2(src, dest)
+    dest.chmod(0o755)
+
+    dylibbundler = shutil.which("dylibbundler")
+    if dylibbundler:
+        lib_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                dylibbundler,
+                "-od",
+                "-b",
+                "-x",
+                str(dest),
+                "-d",
+                str(lib_dir),
+                "-p",
+                "@executable_path/lib/",
+            ],
+            check=True,
+        )
+        for dylib in sorted(lib_dir.glob("*.dylib")):
+            dylib.chmod(0o755)
+            subprocess.run(["codesign", "--force", "--sign", "-", str(dylib)], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(dest)], check=True)
+    return dest
+
+
 def stage_ffmpeg(target: str, bin_dir: Path, *, allow_system: bool = False) -> Path:
     bin_dir.mkdir(parents=True, exist_ok=True)
     exe_name = "ffmpeg.exe" if target.startswith("windows") else "ffmpeg"
@@ -83,6 +116,21 @@ def stage_ffmpeg(target: str, bin_dir: Path, *, allow_system: bool = False) -> P
     if dest.is_file() and _verify_ffmpeg_rubberband(dest):
         print(f"[bundle] reusing staged {dest}")
         return dest
+
+    if target.startswith("darwin") and sys.platform == "darwin":
+        sys_ff = shutil.which("ffmpeg")
+        if not sys_ff:
+            for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
+                if Path(candidate).is_file():
+                    sys_ff = candidate
+                    break
+        if sys_ff and _verify_ffmpeg_rubberband(Path(sys_ff)):
+            print(f"[bundle] bundling macOS ffmpeg with librubberband from {sys_ff}")
+            _bundle_macos_homebrew_ffmpeg(Path(sys_ff), bin_dir)
+            if not _verify_ffmpeg_rubberband(dest):
+                raise SystemExit(f"Bundled {dest} failed librubberband verification after dylib relocation.")
+            print(f"[bundle] verified librubberband in {dest}")
+            return dest
 
     if allow_system:
         sys_ff = shutil.which("ffmpeg")
