@@ -3444,4 +3444,21 @@ async function undoCrateDelete() {
     });
   }
   setTimeout(() => checkForUpdates(false), 3000);
+
+  const optTelemetry = $("opt-telemetry");
+  if (optTelemetry) {
+    fetch("/api/telemetry")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (res && typeof res.enabled === "boolean") optTelemetry.checked = res.enabled;
+      })
+      .catch(() => {});
+    optTelemetry.addEventListener("change", () => {
+      fetch("/api/telemetry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: Boolean(optTelemetry.checked) }),
+      }).catch(() => {});
+    });
+  }
 })();

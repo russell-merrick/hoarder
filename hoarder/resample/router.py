@@ -397,6 +397,9 @@ def create_resample_router() -> APIRouter:
         finally:
             conn.close()
 
+        from hoarder import telemetry
+
+        telemetry.track("hoarder_resample_bounce", added_to_crate=added_to_crate)
         return {
             "ok": True,
             "id": sample_id,

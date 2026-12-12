@@ -201,3 +201,56 @@ def test_roots_api_add_and_remove(tmp_path: Path) -> None:
 
         missing = client.delete(f"/api/roots/{rid}")
         assert missing.status_code == 404
+
+
+def test_telemetry_config_and_api(monkeypatch, tmp_path: Path) -> None:
+    import hoarder.telemetry as tel
+
+    monkeypatch.setenv("HOARDER_DATA", str(tmp_path))
+    monkeypatch.delenv("HOARDER_NO_TELEMETRY", raising=False)
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+
+    # Under pytest, PYTEST_CURRENT_TEST disables sending by default
+    assert tel.is_enabled() is False
+
+    # When PYTEST_CURRENT_TEST is cleared, telemetry follows telemetry.json
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    assert tel.is_enabled() is True
+    assert (tmp_path / "telemetry.json").is_file()
+
+    sent: list[tuple[str, dict]] = []
+    monkeypatch.setattr(tel, "_post_json", lambda url, payload: sent.append((url, payload)))
+
+    class _SyncThread:
+        def __init__(self, target, args=(), daemon=True):
+            self._target = target
+            self._args = args
+
+        def start(self):
+            self._target(*self._args)
+
+    monkeypatch.setattr(tel.threading, "Thread", _SyncThread)
+
+    tel.track("hoarder_launch", frozen=False)
+    assert len(sent) == 1
+    url, payload = sent[0]
+    assert url.endswith("/capture/")
+    assert payload["event"] == "hoarder_launch"
+    assert payload["properties"]["app"] == "hoarder"
+    assert payload["properties"]["version"] == __version__
+    assert payload["properties"]["$process_person_profile"] is False
+
+    # Opting out via API persists to telemetry.json and stops sending
+    app = create_app(
+        db_path=tmp_path / "library.db",
+        roots=[],
+        roots_file=tmp_path / "roots.json",
+        scan_on_start=False,
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/telemetry").json() == {"enabled": True}
+        assert client.post("/api/telemetry", json={"enabled": False}).json() == {"enabled": False}
+        assert client.get("/api/telemetry").json() == {"enabled": False}
+
+    tel.track("hoarder_launch", frozen=True)
+    assert len(sent) == 1

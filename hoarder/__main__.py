@@ -6,7 +6,7 @@ import argparse
 import sys
 import threading
 
-from hoarder import __version__
+from hoarder import __version__, telemetry
 from hoarder.desktop import (
     DEFAULT_PORT,
     ensure_stdio,
@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
     from hoarder.app import app
+
+    telemetry.track("hoarder_launch", frozen=is_frozen())
 
     if sys.stdout is not None:
         print(f"Hoarder {__version__} at {url}", flush=True)

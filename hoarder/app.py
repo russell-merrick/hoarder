@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from hoarder import __version__
+from hoarder import __version__, telemetry
 from hoarder.clipboard import copy_file
 from hoarder.db import (
     EXCLUDED_CLAUSE,
@@ -199,6 +199,14 @@ def create_app(
             ],
         }
 
+    @app.get("/api/telemetry")
+    def api_telemetry_get() -> dict:
+        return {"enabled": telemetry.is_enabled()}
+
+    @app.post("/api/telemetry")
+    def api_telemetry_set(body: dict) -> dict:
+        return telemetry.set_enabled(bool(body.get("enabled", True)))
+
     @app.get("/api/update/check")
     async def api_update_check(force: bool = False) -> dict:
         return await asyncio.to_thread(check_for_update, force=force)
@@ -227,6 +235,7 @@ def create_app(
         except Exception as exc:
             raise HTTPException(500, f"Update failed: {exc}") from exc
 
+        telemetry.track("hoarder_update_apply", target_version=info.get("latest_version"))
         loop = asyncio.get_running_loop()
         loop.call_later(0.6, os._exit, 0)
         return {"ok": True, "installing": True, "version": info.get("latest_version")}

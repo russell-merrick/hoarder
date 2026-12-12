@@ -21,6 +21,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from hoarder import telemetry
 from hoarder.db import connect, delete_crate, get_crate, list_crates
 from hoarder.dragdrop import drag_file
 from hoarder.link import LinkDown
@@ -662,7 +663,7 @@ def create_reroll_router() -> APIRouter:
         if not cat.samples and not cat.serum:
             raise HTTPException(400, "Catalog is empty. Check roots and hit Rescan.")
         if body.tracks:
-            return generate_tracks(
+            result = generate_tracks(
                 cat,
                 body.tracks,
                 bpm=body.bpm,
@@ -671,7 +672,9 @@ def create_reroll_router() -> APIRouter:
                 filter_risers=bool(body.filter_risers),
                 filter_factory_serum=bool(body.filter_factory_serum),
             )
-        return generate_loop(
+            telemetry.track("hoarder_reroll", action="generate", track_count=len(body.tracks), style=body.style or None)
+            return result
+        result = generate_loop(
             cat,
             locked=body.locked,
             bpm=body.bpm,
@@ -682,6 +685,8 @@ def create_reroll_router() -> APIRouter:
             filter_risers=bool(body.filter_risers),
             filter_factory_serum=bool(body.filter_factory_serum),
         )
+        telemetry.track("hoarder_reroll", action="generate", style=body.style or None)
+        return result
 
     @router.post("/reroll")
     def api_reroll(request: Request, body: RerollRequest) -> dict[str, Any]:
@@ -693,7 +698,7 @@ def create_reroll_router() -> APIRouter:
             favorites_only=body.favorites_only,
             crate_id=body.crate_id,
         )
-        return reroll_slot(
+        result = reroll_slot(
             cat,
             body.slot,
             current_path=body.current_path,
@@ -703,6 +708,8 @@ def create_reroll_router() -> APIRouter:
             filter_factory_serum=bool(body.filter_factory_serum),
             style=body.style or "",
         )
+        telemetry.track("hoarder_reroll", action="reroll", style=body.style or None)
+        return result
 
     def _harmony_track_dicts(tracks: list[HarmonyTrack]) -> list[dict[str, Any]]:
         if len(tracks) > 32:
@@ -942,6 +949,7 @@ def create_reroll_router() -> APIRouter:
                 _open_folder(str(manifest["folder"]))
             except OSError:
                 pass
+        telemetry.track("hoarder_export", source="reroll", track_count=len(body.tracks), bars=body.bars)
         return manifest
 
     def _allowed_export(request: Request, path: str | Path) -> Path:
